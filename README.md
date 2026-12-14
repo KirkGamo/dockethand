@@ -156,7 +156,7 @@ Added after M7, all merged to `main`:
 
 The security check on the seeded site now prints 139 of 139. Dockethand has eighteen tools: twelve read and six write.
 
-The features added after M7 shipped in [v0.2.0](https://github.com/KirkGamo/dockethand/releases/tag/v0.2.0). [v0.2.1](https://github.com/KirkGamo/dockethand/releases/tag/v0.2.1) switched off Frappe's own MCP server when the app is installed. The current release is v0.3.0, which renames the app from Foreman to Dockethand; it has no upgrade path from 0.2.x, so a site that ran Foreman is recreated rather than migrated.
+The features added after M7 shipped in [v0.2.0](https://github.com/KirkGamo/dockethand/releases/tag/v0.2.0). [v0.2.1](https://github.com/KirkGamo/dockethand/releases/tag/v0.2.1) switched off Frappe's own MCP server when the app is installed. [v0.3.0](https://github.com/KirkGamo/dockethand/releases/tag/v0.3.0) renamed the app from Foreman to Dockethand; it has no upgrade path from 0.2.x, so a site that ran Foreman is recreated rather than migrated. The current release is v0.3.1, which makes the demo seed produce the same forty purchase orders whatever day it runs and shortens a usage card label that was cut off.
 
 Limits worth knowing before a demo:
 
