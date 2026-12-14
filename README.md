@@ -45,7 +45,7 @@ Taken on the seeded site at 1440 x 900, in replay mode except the usage workspac
 
 ![The full page at /desk/dockethand as the project manager: her conversations listed on the left, one marked Waiting for sign-off, and the heat recall open beside them with its trace, the answer naming the mill, the certificate and both projects, and a table of where the 240 m went](docs/images/full-page.png)
 
-![The Dockethand usage workspace as a System Manager: number cards for questions asked, people using Dockethand, answer times, tool calls from the panel and over MCP, refusals, proposals by outcome, tokens and the cost estimate, above charts of questions and tool calls per day](docs/images/usage-workspace.png)
+![The Dockethand usage workspace as a System Manager: number cards for questions asked, Dockethand users, answer times, tool calls from the panel and over MCP, refusals, proposals by outcome, tokens and the cost estimate, above charts of questions and tool calls per day](docs/images/usage-workspace.png)
 
 More: [the receipt beside the draft purchase order](docs/images/receipt-draft.png), [the supervisor refused on overdue invoices](docs/images/permission-refused.png), and [the panel in the dark theme](docs/images/dark-theme.png).
 
