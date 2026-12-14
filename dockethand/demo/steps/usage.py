@@ -27,7 +27,7 @@ CARD_GROUPS = [
 		"Questions",
 		[
 			("Questions asked", usage.questions_asked, "blue"),
-			("People using Dockethand", usage.people_using_dockethand, "blue"),
+			("Dockethand users", usage.people_using_dockethand, "blue"),
 			("Median answer time (s)", usage.median_answer_time, "amber"),
 			("Slowest answer time (s)", usage.slowest_answer_time, "amber"),
 		],
@@ -60,6 +60,10 @@ CARD_GROUPS = [
 		],
 	),
 ]
+
+# Earlier labels, and the label that replaced each. Desk names a card after its label when it is
+# made, so a card from an earlier seed keeps the old name until the seed renames it.
+RENAMED_CARDS = {"People using Dockethand": "Dockethand users"}
 
 # (chart name, chart type, empty state message, custom options).
 CHARTS = [
@@ -227,7 +231,16 @@ def workspace_differs(doc, values: dict) -> bool:
 	)
 
 
+def rename_cards(tally: Tally) -> None:
+	for old, new in RENAMED_CARDS.items():
+		if frappe.db.exists("Number Card", old) and not frappe.db.exists("Number Card", new):
+			# Also moves the workspace rows that link to the card.
+			frappe.rename_doc("Number Card", old, new)
+			tally.update("Number Card")
+
+
 def create_usage_dashboard(ctx: SeedContext, tally: Tally) -> None:
+	rename_cards(tally)
 	groups = [
 		(
 			heading,
