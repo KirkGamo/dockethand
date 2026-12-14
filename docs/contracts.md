@@ -1,25 +1,25 @@
 # Interface contracts
 
-These are the interfaces the parts of Foreman are built against. A change here is a change to several components at once, so it needs its own pull request.
+These are the interfaces the parts of Dockethand are built against. A change here is a change to several components at once, so it needs its own pull request.
 
 ```
-Desk panel  ──REST──▶  foreman.api  ──enqueue──▶  agent loop  ──▶  LLM client
+Desk panel  ──REST──▶  dockethand.api  ──enqueue──▶  agent loop  ──▶  LLM client
      ▲                                               │  ▲
-     └────────── realtime: foreman_event ◀───────────┘  └── tools ──▶ Frappe ORM
+     └────────── realtime: dockethand_event ◀───────────┘  └── tools ──▶ Frappe ORM
 ```
 
 Conventions used throughout:
 
 - JSON keys are `snake_case`. Times are ISO 8601 in UTC. Identifiers are opaque strings.
-- `foreman/agent/` imports nothing from `frappe`. Everything it needs from the site arrives through the protocols below, so it runs under plain pytest.
-- A **session** is one conversation. A **turn** is one user message and everything Foreman does in response. A **round** is one model call inside a turn.
+- `dockethand/agent/` imports nothing from `frappe`. Everything it needs from the site arrives through the protocols below, so it runs under plain pytest.
+- A **session** is one conversation. A **turn** is one user message and everything Dockethand does in response. A **round** is one model call inside a turn.
 - Enumerated values on the wire are lower case with underscores (`draft_discarded`). The matching doctype option is the same words in sentence case (`Draft discarded`).
 
 ## 1. Tools
 
 ### 1.1 Definition
 
-Defined in `foreman/agent/tooling.py` (types and registry) and implemented in `foreman/tools/` (handlers that use Frappe).
+Defined in `dockethand/agent/tooling.py` (types and registry) and implemented in `dockethand/tools/` (handlers that use Frappe).
 
 ```python
 class ToolKind(StrEnum):
@@ -91,12 +91,12 @@ class DocRef:
 ### 1.2 Rules every handler follows
 
 1. Runs as `ctx.user.user`. Reads of ERP data go through `frappe.get_list` or documents loaded with permission checks. `ignore_permissions` is never set for ERP data.
-2. Refuses any doctype or report that is not on the allowlists in Foreman Settings, with `is_error=True` and a message the model can relay. A row on an allowlist means "may be read"; creating, updating and submitting each need their own flag on the doctype row.
+2. Refuses any doctype or report that is not on the allowlists in Dockethand Settings, with `is_error=True` and a message the model can relay. A row on an allowlist means "may be read"; creating, updating and submitting each need their own flag on the doctype row.
 3. Returns at most 50 rows and only the fields the tool declares; `total_count` says how many matched.
-4. Never raises for an expected failure (no permission, not found, validation error). It returns `is_error=True` with a plain-language `content` so the model can recover or explain. Unexpected exceptions propagate; the loop converts them to an error result and records them through `Store.log_error`. A refusal says which kind it is in `refusal`: `permission` when the user's ERPNext roles do not allow the read or write, `allowlist` when Foreman Settings do not. The Tool Log stores it (section 6) and the usage dashboard counts it; the model sees only the message.
+4. Never raises for an expected failure (no permission, not found, validation error). It returns `is_error=True` with a plain-language `content` so the model can recover or explain. Unexpected exceptions propagate; the loop converts them to an error result and records them through `Store.log_error`. A refusal says which kind it is in `refusal`: `permission` when the user's ERPNext roles do not allow the read or write, `allowlist` when Dockethand Settings do not. The Tool Log stores it (section 6) and the usage dashboard counts it; the model sees only the message.
 5. Generic tools return money, quantities and dates as raw values plus the currency or unit, never pre-formatted strings. Domain tools (1.4) are the exception: their `display` and `key_facts` are pre-formatted strings, because the model copies them rather than formatting figures itself.
 6. A `WRITE` handler validates the proposed document with ERPNext (so totals and taxes are computed by ERPNext), stores a pending action, and returns its `action_id` with a `content` that tells the model the proposal is waiting for the user's sign-off. It inserts nothing.
-7. No tool creates a Communication or Email Queue record, and neither doctype may be put on the allowlist. Foreman never sends email.
+7. No tool creates a Communication or Email Queue record, and neither doctype may be put on the allowlist. Dockethand never sends email.
 8. `activity` and `summary` are shown to the user, so handlers build them from translatable strings.
 
 ### 1.3 Registry
@@ -121,18 +121,18 @@ A domain tool (`check_bom_shortage`, `get_project_health`, `get_overdue_receivab
 - `display`: the table an answer should show. `columns` is at most four short headings; `rows` is at most eight rows of strings, written as the answer shows them (money as `$244,737`, under $1,000 as `$3.12`; dates as `26 Nov`, with the year only when it is not this year; quantities with a short unit, `71.6 m`). When there are more rows, `more_rows_not_shown` says how many. A one-row display is meant to be said in a sentence.
 - `key_facts`: at most eight self-contained sentences, each with its figures already written out (`3 invoices more than 30 days overdue, $185,795 in total, from 3 customers.`). Together with `display` these are the only figures the model needs.
 - Raw lists are cut to what a follow-up question needs: IDs, names and the few values a next call takes (an item code and suggested quantity, say), never the figures already in `display` or `key_facts`. One exception: `get_overdue_receivables` gives each customer an `overdue` sentence naming their invoices with amount, due date and days overdue (and, when there are several, their total in the customer's own currency, left out if their invoices are in more than one), which a drafted reminder quotes word for word.
-- `left_out`: what was withheld and why, one entry per part: what it is, its record type, and whether the cause is the user's ERPNext permission or Foreman's settings. The note speaks to the person, because replay shows it word for word: `Left out: project names, because you don't have permission to read Project in ERPNext.`, or `..., because Foreman's settings don't let it read Purchase Order`; several parts are joined with semicolons. The record types a tool is built from are core: if any is unreadable the tool refuses, exactly as the generic tools do. Supplementary record types are left out and named here; nothing from them reaches the content or the refs.
+- `left_out`: what was withheld and why, one entry per part: what it is, its record type, and whether the cause is the user's ERPNext permission or Dockethand's settings. The note speaks to the person, because replay shows it word for word: `Left out: project names, because you don't have permission to read Project in ERPNext.`, or `..., because Dockethand's settings don't let it read Purchase Order`; several parts are joined with semicolons. The record types a tool is built from are core: if any is unreadable the tool refuses, exactly as the generic tools do. Supplementary record types are left out and named here; nothing from them reaches the content or the refs.
 - Counts are honest. A tool that reads at most a fixed number of rows says so when it hits the limit, or counts the rest, rather than truncating silently.
 - Rounding happens once, on figures returned (quantities 3 places, money 2, unit prices 4, percentages 1, half up); sums are taken before rounding.
 - `refs` link only the records the answer is about (the late orders, the flagged projects, the customers who owe most), at most four.
 - "Today" is the date in the site's time zone, which is what ERPNext's due dates and end dates mean.
 - `trace_heat` takes exactly one of a heat, a work order, a project or an item. Its core record types are Batch, Serial and Batch Bundle and Stock Entry (plus the record named as input). From a heat its `key_facts` end with the reconciliation `<received> received = <used> used in <n> work orders + <in stock> in stock`, adding `+ <q> out other ways` when stock left by any other route; `display` has the columns Where, Quantity, Record, Date. Backward, `display` has the columns Heat, Section, Used, Mill certificate. What each work order made, project names and delivery notes are supplementary. Finished items are not tracked by heat, so deliveries are those of the work order's sales order for the item made, on or after it finished, and `deliveries_note` says so. It reads movements and manufacture entries oldest first, at most 500 and 200, and when it hits either says in `not_counted` what was not counted: from a heat, later receipts and uses are missing, so the stock is the batch's own balance across all warehouses and the reconciliation is left out; from a section, each heat's quantity is its batch balance, not split by warehouse; backward, heats used by later manufacture entries are missing. A stock reconciliation is opening stock only when it is the heat's first movement; a later one that adds stock is a stock count adjustment. For a user whom User Permissions restrict to some warehouses or projects, the movements and stock entries they cannot read are not seen: stock leaving through one counts as out other ways, stock in a warehouse they cannot see is not shown, and a record type they cannot read at all is named in `left_out`.
 
-### 1.5 Changing a draft Foreman prepared
+### 1.5 Changing a draft Dockethand prepared
 
-`propose_draft_changes` (`foreman/tools/changes.py`, with the arithmetic in `foreman/tools/diff.py`) is a `WRITE` tool that proposes a change to an existing draft, for sign-off like any other proposal. It never submits, cancels, amends or deletes, and never touches a document Foreman did not prepare (ADR 0012).
+`propose_draft_changes` (`dockethand/tools/changes.py`, with the arithmetic in `dockethand/tools/diff.py`) is a `WRITE` tool that proposes a change to an existing draft, for sign-off like any other proposal. It never submits, cancels, amends or deletes, and never touches a document Dockethand did not prepare (ADR 0012).
 
-Input: `document` (the draft's ID; empty means the draft Foreman last wrote in this conversation, which the docket names under "Assumed"), `lines` (each `item`, and `quantity`, `rate` or `remove`), `required_by`, `valid_days`, and `other` (anything else the user asked to change, so the tool can refuse it in words).
+Input: `document` (the draft's ID; empty means the draft Dockethand last wrote in this conversation, which the docket names under "Assumed"), `lines` (each `item`, and `quantity`, `rate` or `remove`), `required_by`, `valid_days`, and `other` (anything else the user asked to change, so the tool can refuse it in words).
 
 What it changes:
 
@@ -141,15 +141,15 @@ What it changes:
 - removing a line, never the last one;
 - the required-by date of a purchase order or material request (header and every line), or a quotation's validity.
 
-What it refuses, each with what to do in ERPNext instead: another supplier or customer, company, taxes, currency or naming series, and submitting, cancelling, amending or deleting (`other`); a document that is submitted or cancelled; a document no executed Foreman create action produced (same doctype, name and `creation`); any record type but Purchase Order, Quotation and Material Request (`UPDATABLE` in `foreman/agent/actions.py`); an item on several lines of the draft; a change that changes nothing.
+What it refuses, each with what to do in ERPNext instead: another supplier or customer, company, taxes, currency or naming series, and submitting, cancelling, amending or deleting (`other`); a document that is submitted or cancelled; a document no executed Dockethand create action produced (same doctype, name and `creation`); any record type but Purchase Order, Quotation and Material Request (`UPDATABLE` in `dockethand/agent/actions.py`); an item on several lines of the draft; a change that changes nothing.
 
-Who may change a draft: any Foreman User whom ERPNext lets write that document. The tool checks read, then the provenance, then the document's status, then `frappe.has_permission(doctype, "write", doc=...)`, before anything is worked out; the save at sign-off runs as the signing user without `ignore_permissions`, so ERPNext checks it again. The type needs both `allow_create` and `allow_update` on its row in Foreman Settings, so turning drafting off turns changing off too.
+Who may change a draft: any Dockethand User whom ERPNext lets write that document. The tool checks read, then the provenance, then the document's status, then `frappe.has_permission(doctype, "write", doc=...)`, before anything is worked out; the save at sign-off runs as the signing user without `ignore_permissions`, so ERPNext checks it again. The type needs both `allow_create` and `allow_update` on its row in Dockethand Settings, so turning drafting off turns changing off too.
 
 The payload hashed and signed off is `{doctype, name, modified, lines, header}`: the draft's `modified` time when the change was prepared and the change as resolved (each line operation by child row name, `set` with `qty` and `rate`, `remove`, or `add` with the new row's values), never the model's words. The tool input and the digest of the dry run are stored beside it. The dry run loads the draft, applies the change and saves it inside a savepoint that is always rolled back; side effects are discarded and the document cache is cleared, so the docket's "after" figures are ERPNext's own and nothing is left behind.
 
 ## 2. LLM client
 
-`foreman/agent/llm.py`. Provider-neutral, so the loop does not know which model is behind it. `AnthropicClient` lives in `foreman/agent/anthropic_client.py`, so the SDK stays out of the neutral module. `OpenAICompatibleClient` in `foreman/agent/openai_client.py` speaks the chat-completions protocol over plain `httpx`; a `Provider` profile holds what differs between providers (base URL, default model and effort, accepted `reasoning_effort` values, output limit, schema keywords to strip, refusal reasons, daily quota reset). `GEMINI` is the first profile; `GENERIC` covers any other endpoint, such as a local Ollama server.
+`dockethand/agent/llm.py`. Provider-neutral, so the loop does not know which model is behind it. `AnthropicClient` lives in `dockethand/agent/anthropic_client.py`, so the SDK stays out of the neutral module. `OpenAICompatibleClient` in `dockethand/agent/openai_client.py` speaks the chat-completions protocol over plain `httpx`; a `Provider` profile holds what differs between providers (base URL, default model and effort, accepted `reasoning_effort` values, output limit, schema keywords to strip, refusal reasons, daily quota reset). `GEMINI` is the first profile; `GENERIC` covers any other endpoint, such as a local Ollama server.
 
 ```python
 class LLMClient(Protocol):
@@ -195,11 +195,11 @@ class AssistantTurn:
 - **Failures.** Transport failures raise `LLMUnavailable`; rate limits raise `LLMRateLimited` with `retry_after`; a request the provider refuses because of its configuration (key, permissions, model name) raises `LLMNotConfigured`, which carries no key or request headers. The client does its own bounded retries first, only before the first text has been forwarded through `on_text`, and only while the wait leaves at least 10 seconds of the time left in `timeout`. It waits in short slices and checks `should_stop` between them, and never waits more than 60 seconds. A rate limit the provider marks as a daily quota (Gemini names the quota hit, such as `GenerateRequestsPerDayPerProjectPerModel-FreeTier`) is not retried: `retry_after` is then the time until the quota resets, midnight Pacific time for Gemini, so the turn ends `rate_limited` at once. A request the provider turns down for a reason retrying will not fix (any other HTTP 400, such as a history it no longer accepts) raises `ProviderError`, which carries the provider's explanation and no key; the loop logs it and the turn ends `internal`. A session whose stored `raw` the provider rejects cannot recover: every later request sends the same history, so the user needs a new conversation.
 - **Output limit.** Clients ask for a generous output limit (about 64,000 tokens with streaming), so a cut-off reply is rare.
 - **Deadlines.** `should_stop` is checked between stream events. The loop folds the turn deadline into it, and passes the remaining time to the client as the request timeout. `AnthropicClient` asks for summarised thinking so that events keep arriving while the model thinks; the summaries are never shown. Gemini sends nothing while it thinks, so `OpenAICompatibleClient` reads the response on a thread of its own and checks `should_stop` at least every 0.25 seconds; that thread never calls back into the loop.
-- Implementations: `AnthropicClient`, `OpenAICompatibleClient`, `ScriptedClient` (returns scripted turns; used by tests and the `scripted` provider) and `ReplayClient` (`foreman/agent/replay.py`; replay mode, which answers the demo prompts from `foreman/demo/data/replay.json` while the tools run for real).
+- Implementations: `AnthropicClient`, `OpenAICompatibleClient`, `ScriptedClient` (returns scripted turns; used by tests and the `scripted` provider) and `ReplayClient` (`dockethand/agent/replay.py`; replay mode, which answers the demo prompts from `dockethand/demo/data/replay.json` while the tools run for real).
 
 ## 3. Agent loop and storage
 
-`foreman/agent/loop.py`.
+`dockethand/agent/loop.py`.
 
 ```python
 def run_turn(
@@ -252,21 +252,21 @@ class Limits:
 
 ### 3.1 The system prompt
 
-`foreman/agent/prompts.py` builds the system prompt from a `UserContext` and the company profile. It is built **once, when the session is created**, stored on the session, and passed unchanged to every `run_turn`. It contains nothing that changes during a conversation: no date, no time, no page.
+`dockethand/agent/prompts.py` builds the system prompt from a `UserContext` and the company profile. It is built **once, when the session is created**, stored on the session, and passed unchanged to every `run_turn`. It contains nothing that changes during a conversation: no date, no time, no page.
 
 ### 3.2 The user message of a turn
 
 Anything that changes between turns goes at the start of that turn's user message, as its own text block, followed by a second text block with the words the user typed:
 
 ```
-<foreman_context>
+<dockethand_context>
 now: 2026-12-10T09:14:00+13:00 (Pacific/Auckland)
 page: form | Project | PROJ-0003 | /desk/project/PROJ-0003
 previous turn: stopped by the user before it finished; nothing from it is in this conversation
 actions since your last reply:
 - act_7f3a approved: created Purchase Order PUR-ORD-2026-00042 as a draft
 - act_81c2 discarded by the user
-</foreman_context>
+</dockethand_context>
 ```
 
 - `page` is `none` when there is no page context or the user removed the chip.
@@ -310,7 +310,7 @@ The loop reports failures by `code`. The Frappe-side emitter adds the user-facin
 
 ## 4. Events
 
-Realtime event name: `foreman_event`, published to the turn's user only, and only after the rows it describes are committed. Every payload has this envelope:
+Realtime event name: `dockethand_event`, published to the turn's user only, and only after the rows it describes are committed. Every payload has this envelope:
 
 ```json
 { "v": 1, "session": "…", "turn": "…", "seq": 7, "type": "…" }
@@ -448,7 +448,7 @@ One shape is used everywhere an action appears: `action_proposed`, `action_updat
 
 ## 5. HTTP API
 
-Whitelisted methods in `foreman/api.py`, called as `/api/method/foreman.api.<name>`. All require a signed-in user with the **Foreman User** role. State-changing methods accept POST only.
+Whitelisted methods in `dockethand/api.py`, called as `/api/method/dockethand.api.<name>`. All require a signed-in user with the **Dockethand User** role. State-changing methods accept POST only.
 
 | Method                | HTTP | Arguments                                                                                                      | Returns                                                       |
 | --------------------- | ---- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -469,7 +469,7 @@ Whitelisted methods in `foreman/api.py`, called as `/api/method/foreman.api.<nam
 
 | Rejection code      | When                                                                                                                                                                                |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `disabled`          | Foreman is turned off in settings                                                                                                                                                   |
+| `disabled`          | Dockethand is turned off in settings                                                                                                                                                |
 | `not_configured`    | No provider key is available                                                                                                                                                        |
 | `empty`, `too_long` | No text, or more than 4,000 characters                                                                                                                                              |
 | `busy`              | The session already has a turn running                                                                                                                                              |
@@ -505,7 +505,7 @@ A rejected sign-off also returns the action, so the panel shows its new status (
     1. **Replay.** `payload_hash`, when the panel sends it, must equal the action's stored hash, so a sign-off cannot be replayed against another docket.
     2. **Hash.** The stored hash is SHA-256 of the canonical JSON of what will be written: `doctype`, `values` (every header field and line the builder set: party, dates, warehouses, project, item code, item name, description, quantity, unit, rate), `taxes` (the template) and `after` (follow-up steps, such as an assignment). The stored payload must hash to it, and the document rebuilt from the stored tool input, as the user, with today's prices and defaults, must hash to it too. A price, default, item name or description that moved since the proposal is refused here, and the message says what moved as the docket showed it ("FAS-M20-60 rate $3.12 is now $3.40", "the order date is now 11 Dec").
     3. **Digest.** After writing inside a savepoint, the written document is compared with the digest taken from the validated dry run: header `supplier`, `party_name`, `transaction_date`, `schedule_date`, `valid_till`, `material_request_type`, `currency`, `conversion_rate`, `payment_terms_template`, `project`, `cost_center`, `set_warehouse`, `set_from_warehouse`, `taxes_and_charges`; per line `item_code`, `item_name`, `description`, `qty`, `uom`, `rate`, `amount`, `warehouse`, `from_warehouse`, `schedule_date`, `cost_center`, `project`; the net total, tax total, grand total and each tax line; for a task its subject, end date and status; for a comment its record and content. Anything ERPNext fills in differently (an exchange rate, payment terms, a cost centre) rolls back the savepoint.
-- For an `update` (1.5) the checks are the same in kind, and come first: the draft must still exist, still be a draft, and have the `modified` time it had when the docket was prepared. Otherwise the refusal is `changed` with "Someone changed PUR-ORD-2026-00041 after this change was prepared, so nothing was changed. Ask Foreman to prepare the change again." Then the change is worked out again from the stored input as the signing user and must hash the same, and the saved draft must match the dry run's digest.
+- For an `update` (1.5) the checks are the same in kind, and come first: the draft must still exist, still be a draft, and have the `modified` time it had when the docket was prepared. Otherwise the refusal is `changed` with "Someone changed PUR-ORD-2026-00041 after this change was prepared, so nothing was changed. Ask Dockethand to prepare the change again." Then the change is worked out again from the stored input as the signing user and must hash the same, and the saved draft must match the dry run's digest.
 - A permission failure while rebuilding or writing is `no_permission`, and a validation error from ERPNext is `rejected`; both write nothing and leave the status `failed`.
 - Otherwise the document is written. The status change and the write commit together, and the action records the document's name and `creation`. `create` and `update` leave a draft; `submit` submits an existing draft.
 - A repeated call answers from the locked row: the stored result with `ok: true`, never a second document.
@@ -517,7 +517,7 @@ A rejected sign-off also returns the action, so the panel shows its new status (
 
 **Proposals replace one another.** When a proposal is stored, every other pending action of the session becomes `superseded`, and `action_updated` is emitted for each after the commit. A retry supersedes the pending actions of the turn it replaces.
 
-**Boot data.** Whether Foreman is enabled and configured, and the user's display name, arrive in Desk's boot data under `foreman`, so the panel needs no request before it is opened.
+**Boot data.** Whether Dockethand is enabled and configured, and the user's display name, arrive in Desk's boot data under `dockethand`, so the panel needs no request before it is opened.
 
 ### 5.2 `get_session`
 
@@ -599,9 +599,9 @@ The signed-in user's own conversations for the full page's list, most recently a
 
 ## 6. Doctypes
 
-All in module **Foreman**.
+All in module **Dockethand**.
 
-**Foreman Settings** (single)
+**Dockethand Settings** (single)
 
 | Field                     | Type                                                           | Default                                                                                                                                                                      |
 | ------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -621,62 +621,62 @@ All in module **Foreman**.
 | `max_action_quantity`     | Float                                                          | 100000; quantity per line                                                                                                                                                    |
 | `max_action_value`        | Float                                                          | 500000; grand total per proposal, in the company currency                                                                                                                    |
 | `max_actions_per_session` | Int                                                            | 10; proposals per conversation                                                                                                                                               |
-| `mcp_enabled`             | Check                                                          | 0; lets MCP clients call the read tools (section 8). The demo seed step "Let MCP clients connect to Foreman only" turns it on                                                |
+| `mcp_enabled`             | Check                                                          | 0; lets MCP clients call the read tools (section 8). The demo seed step "Let MCP clients connect to Dockethand only" turns it on                                             |
 | `mcp_calls_per_hour`      | Int                                                            | 120; MCP tool calls per user per hour, apart from `messages_per_hour`; 0 or empty means 120                                                                                  |
 | `cost_currency`           | Link to Currency                                               | USD; the currency the provider quotes its prices in                                                                                                                          |
 | `price_input`             | Currency                                                       | 0; per million input tokens not read from the provider's cache                                                                                                               |
 | `price_cached_input`      | Currency                                                       | 0; per million input tokens read from the cache                                                                                                                              |
 | `price_cache_write`       | Currency                                                       | 0; per million input tokens written to the cache (Anthropic reports these; Gemini does not)                                                                                  |
 | `price_output`            | Currency                                                       | 0; per million output tokens, thinking included                                                                                                                              |
-| `allowed_doctypes`        | Table of Foreman Allowed DocType                               | seeded with the demo allowlist                                                                                                                                               |
-| `allowed_reports`         | Table of Foreman Allowed Report                                | seeded with the demo allowlist                                                                                                                                               |
+| `allowed_doctypes`        | Table of Dockethand Allowed DocType                            | seeded with the demo allowlist                                                                                                                                               |
+| `allowed_reports`         | Table of Dockethand Allowed Report                             | seeded with the demo allowlist                                                                                                                                               |
 
 `effort` offers three levels on purpose; the higher levels some models accept are slower than a chat panel should be.
 
-The provider values are written as they are stored, not in sentence case, because they are identifiers that also appear in site configuration. `scripted` plays recorded replies and calls no model; its script comes from the site config key `foreman_script`. A session pins the provider and the model it resolved when it began.
+The provider values are written as they are stored, not in sentence case, because they are identifiers that also appear in site configuration. `scripted` plays recorded replies and calls no model; its script comes from the site config key `dockethand_script`. A session pins the provider and the model it resolved when it began.
 
-The four prices are copied by an administrator from the provider's published price list; Foreman ships none, so every estimate is 0 until they are set. When a turn finishes, `FrappeStore.finish_turn` prices its token counts with the prices saved at that moment (`foreman/cost.py`: each count times its price, divided by a million, rounded half up to six places; a count the provider did not report is 0) and stores the estimate on the turn. A later price change applies to later turns only. A turn answered by replay or by the `scripted` provider costs 0 whatever the prices say. Saving the settings also relabels the usage dashboard's cost card with the price currency (`Cost estimate (USD)`; a cleared currency means USD). The card is a plain number to six places, not a currency card, which would round a sub-cent total to 0.00.
+The four prices are copied by an administrator from the provider's published price list; Dockethand ships none, so every estimate is 0 until they are set. When a turn finishes, `FrappeStore.finish_turn` prices its token counts with the prices saved at that moment (`dockethand/cost.py`: each count times its price, divided by a million, rounded half up to six places; a count the provider did not report is 0) and stores the estimate on the turn. A later price change applies to later turns only. A turn answered by replay or by the `scripted` provider costs 0 whatever the prices say. Saving the settings also relabels the usage dashboard's cost card with the price currency (`Cost estimate (USD)`; a cleared currency means USD). The card is a plain number to six places, not a currency card, which would round a sub-cent total to 0.00.
 
-Replay mode is kept in site config, not in this doctype: while the key `foreman_replay` is set (`bench --site <site> foreman-replay on`), `load_config` returns provider `scripted`, model `replay` and no key, whatever the settings name. A conversation that pinned model `replay` is answered by `ReplayClient` while the key is set.
+Replay mode is kept in site config, not in this doctype: while the key `dockethand_replay` is set (`bench --site <site> dockethand-replay on`), `load_config` returns provider `scripted`, model `replay` and no key, whatever the settings name. A conversation that pinned model `replay` is answered by `ReplayClient` while the key is set.
 
-**Foreman Allowed DocType** (child table): `document_type` (Link to DocType), `allow_create`, `allow_update`, `allow_submit` (Check). A row allows reading, except a Comment row, which only allows proposing comments: comments are never read through the generic tools.
+**Dockethand Allowed DocType** (child table): `document_type` (Link to DocType), `allow_create`, `allow_update`, `allow_submit` (Check). A row allows reading, except a Comment row, which only allows proposing comments: comments are never read through the generic tools.
 
-`allow_create` is honoured only for the types in a hard list in code (`foreman/agent/actions.py`, `CREATABLE`): Purchase Order, Quotation, Material Request, Task and Comment. `allow_update` is honoured only for `UPDATABLE` (Purchase Order, Quotation, Material Request), and only together with `allow_create`: it lets Foreman propose changes to drafts it prepared (1.5). `allow_submit` is not honoured by any tool. Writes are opt-in: `bench migrate` leaves both off, and the demo seed step "Let Foreman draft documents" turns `allow_create` on for those five rows and `allow_update` on for the three.
+`allow_create` is honoured only for the types in a hard list in code (`dockethand/agent/actions.py`, `CREATABLE`): Purchase Order, Quotation, Material Request, Task and Comment. `allow_update` is honoured only for `UPDATABLE` (Purchase Order, Quotation, Material Request), and only together with `allow_create`: it lets Dockethand propose changes to drafts it prepared (1.5). `allow_submit` is not honoured by any tool. Writes are opt-in: `bench migrate` leaves both off, and the demo seed step "Let Dockethand draft documents" turns `allow_create` on for those five rows and `allow_update` on for the three.
 
-**Foreman Allowed Report** (child table): `report` (Link to Report).
+**Dockethand Allowed Report** (child table): `report` (Link to Report).
 
-**Foreman Chat Session**: `title`, `user`, `status` (Open, Archived), `provider`, `model`, `system_prompt` (permission level 1, so only a System Manager reads it in Desk or through `/api/resource`), `tools_fingerprint`, `running_turn` (Link to Foreman Chat Turn), `last_message_at`, `turn_count` (completed turns), `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`.
+**Dockethand Chat Session**: `title`, `user`, `status` (Open, Archived), `provider`, `model`, `system_prompt` (permission level 1, so only a System Manager reads it in Desk or through `/api/resource`), `tools_fingerprint`, `running_turn` (Link to Dockethand Chat Turn), `last_message_at`, `turn_count` (completed turns), `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`.
 
-**Foreman Chat Turn**: what the panel shows for one turn. `session`, `user`, `status` (Running, Completed, Failed), `client_ref`, `user_text`, `page` (JSON), `answer_text`, `activity` (JSON), `refs` (JSON), `error_code`, `error_message`, `retryable` (Check), `superseded` (Check), `started_at`, `ended_at`, `last_seq` (Int: the `seq` of the turn's last event, which `get_session` returns once the live snapshot has expired), and its usage: `answered_by` (Model, Replay or Scripted, set when the turn is accepted from the conversation's provider and model; only Model turns are model usage; patch `set_turn_answered_by` fills it on older turns from their conversation, and the dashboard counts any still empty as unknown), `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens` (as the provider reported them, summed over the turn's model calls; thinking is inside `output_tokens`, where both clients put it), `estimated_cost` (Currency, six places) and `cost_currency`, both set when the turn ends, and `duration_ms` (from `started_at` to the end, queue time included; empty for a turn closed as stuck). A turn from before these fields has them empty. The owner of a turn can read its `estimated_cost` and token counts in Desk, as they can read the rest of their own turn; this is by design (it is their own usage), and only the totals across users are kept to System Managers.
+**Dockethand Chat Turn**: what the panel shows for one turn. `session`, `user`, `status` (Running, Completed, Failed), `client_ref`, `user_text`, `page` (JSON), `answer_text`, `activity` (JSON), `refs` (JSON), `error_code`, `error_message`, `retryable` (Check), `superseded` (Check), `started_at`, `ended_at`, `last_seq` (Int: the `seq` of the turn's last event, which `get_session` returns once the live snapshot has expired), and its usage: `answered_by` (Model, Replay or Scripted, set when the turn is accepted from the conversation's provider and model; only Model turns are model usage; patch `set_turn_answered_by` fills it on older turns from their conversation, and the dashboard counts any still empty as unknown), `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens` (as the provider reported them, summed over the turn's model calls; thinking is inside `output_tokens`, where both clients put it), `estimated_cost` (Currency, six places) and `cost_currency`, both set when the turn ends, and `duration_ms` (from `started_at` to the end, queue time included; empty for a turn closed as stuck). A turn from before these fields has them empty. The owner of a turn can read its `estimated_cost` and token counts in Desk, as they can read the rest of their own turn; this is by design (it is their own usage), and only the totals across users are kept to System Managers.
 
-**Foreman Chat Message**: what the model is sent. One row per message in the history. `session`, `turn`, `position` (order within the session), `role` (user, assistant), `payload` (JSON: the neutral blocks and, for assistant messages, the provider's raw form), `stop_reason`, `model`, `input_tokens`, `output_tokens`.
+**Dockethand Chat Message**: what the model is sent. One row per message in the history. `session`, `turn`, `position` (order within the session), `role` (user, assistant), `payload` (JSON: the neutral blocks and, for assistant messages, the provider's raw form), `stop_reason`, `model`, `input_tokens`, `output_tokens`.
 
-**Foreman Action**: `session`, `turn`, `call_id`, `user` (who it was proposed to), `tool_name`, `kind`, `reference_doctype`, `payload` (JSON: the document to write), `preview` (JSON: section 4.1), `payload_hash`, `status` (Pending, Executed, Discarded, Expired, Failed, Draft discarded, Superseded), `expires_at`, `decided_at`, `decided_by`, `result_doctype`, `result_name` (Data, not a link, so deleting the document is not blocked and the receipt can say it is gone), `result_creation`, `draft_discarded_at`, `draft_discarded_by`, `error`, `reported_in_turn` (the turn whose context block carried the outcome, see 3.2).
+**Dockethand Action**: `session`, `turn`, `call_id`, `user` (who it was proposed to), `tool_name`, `kind`, `reference_doctype`, `payload` (JSON: the document to write), `preview` (JSON: section 4.1), `payload_hash`, `status` (Pending, Executed, Discarded, Expired, Failed, Draft discarded, Superseded), `expires_at`, `decided_at`, `decided_by`, `result_doctype`, `result_name` (Data, not a link, so deleting the document is not blocked and the receipt can say it is gone), `result_creation`, `draft_discarded_at`, `draft_discarded_by`, `error`, `reported_in_turn` (the turn whose context block carried the outcome, see 3.2).
 
-**Foreman Tool Log**: `source` (Panel or MCP), `session` and `turn` (empty for MCP), `call_id` (the JSON-RPC request id for MCP), `client` (the MCP client's reported name and version), `user`, `tool_name`, `input` (JSON), `summary`, `outcome` (the error text, when there is one), `row_count`, `is_error`, `refusal` (Select: Permission or Allowlist, empty for any other result; section 1.2 rule 4), `duration_ms`.
+**Dockethand Tool Log**: `source` (Panel or MCP), `session` and `turn` (empty for MCP), `call_id` (the JSON-RPC request id for MCP), `client` (the MCP client's reported name and version), `user`, `tool_name`, `input` (JSON), `summary`, `outcome` (the error text, when there is one), `row_count`, `is_error`, `refusal` (Select: Permission or Allowlist, empty for any other result; section 1.2 rule 4), `duration_ms`.
 
 Every field on these five doctypes that holds text a user or the model wrote, or JSON, is of fieldtype Code with the XSS filter off: `system_prompt`, `user_text`, `answer_text`, `page`, `activity`, `refs`, `error_message`, `payload`, `preview`, `error`, `input`, `summary`, `outcome` and `client`. Code is stored as the bytes written, so a message's `raw` round-trips exactly, and Desk escapes it on display in the form, list and report views. Long Text, Small Text and JSON fields are shown as HTML in list and report view, so none of these doctypes uses them. "JSON" above describes the content, not the fieldtype. The short Data fields (`title`, `client_ref`, `tool_name` and the like) keep the XSS filter, which sanitises them on save, and Desk escapes Data on display.
 
-Turns run on their own RQ queue, `foreman`, declared under `workers` in the common site config and served by a dedicated worker, so an answer never waits behind ERPNext's long jobs. The job's timeout is the turn timeout plus 45 seconds, below the dead-turn threshold of the turn timeout plus 60 seconds in 5.1.
+Turns run on their own RQ queue, `dockethand`, declared under `workers` in the common site config and served by a dedicated worker, so an answer never waits behind ERPNext's long jobs. The job's timeout is the turn timeout plus 45 seconds, below the dead-turn threshold of the turn timeout plus 60 seconds in 5.1.
 
-Foreman Action and Foreman Tool Log together are the audit trail: every read, every proposal, every decision and every write, with who and when. Unexpected errors also go to ERPNext's Error Log.
+Dockethand Action and Dockethand Tool Log together are the audit trail: every read, every proposal, every decision and every write, with who and when. Unexpected errors also go to ERPNext's Error Log.
 
 ## 7. Roles and permissions
 
-| Role           | Can                                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------------------ |
-| Foreman User   | Use the panel. Read their own sessions, turns, actions and tool log entries                                  |
-| System Manager | Read all of the above for every user, read chat messages, and edit Foreman Settings. See the usage dashboard |
+| Role            | Can                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| Dockethand User | Use the panel. Read their own sessions, turns, actions and tool log entries                                     |
+| System Manager  | Read all of the above for every user, read chat messages, and edit Dockethand Settings. See the usage dashboard |
 
 - "Their own" means rows whose `user` field is that user. It is enforced on the server for list views, reports and direct links, not only hidden in the interface.
-- Nobody creates, edits or deletes sessions, turns, messages, actions or tool log entries through Desk or the REST API. Only Foreman's own code writes them, and it sets aside doctype permissions for these five doctypes alone. Rule 1 in section 1.2 is about ERP data and has no exceptions.
-- Holding **Foreman User** grants no access to ERP data. What Foreman can read or propose for a user is exactly what that user's ERPNext roles allow, further narrowed by the allowlists.
-- The usage dashboard (workspace "Foreman usage") counts every user's questions, tool calls, proposals, tokens and estimated cost, so only a System Manager sees it, even as totals. The workspace and each chart list System Manager as their only role; each number card's record type is Foreman Chat Message, which only a System Manager may read, so Desk offers the cards to nobody else; and every method behind them (`foreman/usage.py`) refuses anyone else with a permission error, whatever they send.
-- The same holds through the MCP endpoint (section 8): a client reads as the user whose API key it holds, and that user needs Foreman User.
+- Nobody creates, edits or deletes sessions, turns, messages, actions or tool log entries through Desk or the REST API. Only Dockethand's own code writes them, and it sets aside doctype permissions for these five doctypes alone. Rule 1 in section 1.2 is about ERP data and has no exceptions.
+- Holding **Dockethand User** grants no access to ERP data. What Dockethand can read or propose for a user is exactly what that user's ERPNext roles allow, further narrowed by the allowlists.
+- The usage dashboard (workspace "Dockethand usage") counts every user's questions, tool calls, proposals, tokens and estimated cost, so only a System Manager sees it, even as totals. The workspace and each chart list System Manager as their only role; each number card's record type is Dockethand Chat Message, which only a System Manager may read, so Desk offers the cards to nobody else; and every method behind them (`dockethand/usage.py`) refuses anyone else with a permission error, whatever they send.
+- The same holds through the MCP endpoint (section 8): a client reads as the user whose API key it holds, and that user needs Dockethand User.
 
 ## 8. MCP endpoint
 
-`POST /api/method/foreman.mcp.server.endpoint` serves Foreman's read tools to other AI clients over the Model Context Protocol, Streamable HTTP transport, stateless: one JSON-RPC message per request and one JSON response (`application/json`, `Cache-Control: no-store`). Decision and sources: [ADR 0011](adr/0011-read-tools-as-an-mcp-server.md). Client setup: [mcp.md](mcp.md). The protocol handling is `foreman/mcp/protocol.py` (no Frappe imports); the Frappe side is `foreman/mcp/server.py`. Frappe's own MCP server at `/api/v2/mcp` is a different thing and stays off on a Foreman site (System Settings `enable_mcp` = 0).
+`POST /api/method/dockethand.mcp.server.endpoint` serves Dockethand's read tools to other AI clients over the Model Context Protocol, Streamable HTTP transport, stateless: one JSON-RPC message per request and one JSON response (`application/json`, `Cache-Control: no-store`). Decision and sources: [ADR 0011](adr/0011-read-tools-as-an-mcp-server.md). Client setup: [mcp.md](mcp.md). The protocol handling is `dockethand/mcp/protocol.py` (no Frappe imports); the Frappe side is `dockethand/mcp/server.py`. Frappe's own MCP server at `/api/v2/mcp` is a different thing and stays off on a Dockethand site (System Settings `enable_mcp` = 0).
 
 ### 8.1 Revisions and methods
 
@@ -698,13 +698,13 @@ In this order, each refusal ending the request:
 
 1. Method POST, else 405.
 2. Body at most 64 KB (65,536 bytes), else 413. Frappe has already read up to its 25 MB upload limit; nothing larger than 64 KB is parsed as JSON-RPC, run or logged.
-3. An `Origin` header, if present, must have the site name (or site config `host_name`, with or without a scheme) as its host name, or be listed in site config `foreman_mcp_allowed_origins`; else 403. This check alone does not make a browser client work: the CORS preflight and response headers come from Frappe's `allow_cors` site config.
-4. `Authorization: token <api_key>:<api_secret>` of an enabled user, the secret matching, and Frappe having signed the request in as that same user; else 401. Bearer, Basic, `Frappe-Authorization-Source` and a cookie session without the header are refused. Frappe itself rejects a wrong secret, an old pair after the keys were regenerated, a disabled user's pair, a Bearer token it did not issue and a `Frappe-Authorization-Source` for another doctype with its own 401 before Foreman runs. With a valid session cookie for one user and another user's token, Frappe keeps the cookie's user: without the session's CSRF token Frappe refuses the POST first (400, `CSRFTokenError`); with it, the endpoint answers 401 because the token is not that user's. Nothing runs and no row is written (observed with Kiri's session and Sione's token).
-5. The user is a System User holding Foreman User; else 403.
-6. Foreman Settings `enabled` and `mcp_enabled` both on; else 403. This comes after steps 4 and 5, so only a Foreman user learns whether MCP is on: anyone else gets the same 401 or 403 either way.
-7. For `tools/call`: the tool is a read tool in the registry, else -32602; the user's MCP calls in the last hour (Foreman Tool Log rows with source MCP) are below `mcp_calls_per_hour` (0 or empty means 120), else 429 with `Retry-After` (seconds until the oldest call in the hour leaves the window) and nothing runs or is logged.
+3. An `Origin` header, if present, must have the site name (or site config `host_name`, with or without a scheme) as its host name, or be listed in site config `dockethand_mcp_allowed_origins`; else 403. This check alone does not make a browser client work: the CORS preflight and response headers come from Frappe's `allow_cors` site config.
+4. `Authorization: token <api_key>:<api_secret>` of an enabled user, the secret matching, and Frappe having signed the request in as that same user; else 401. Bearer, Basic, `Frappe-Authorization-Source` and a cookie session without the header are refused. Frappe itself rejects a wrong secret, an old pair after the keys were regenerated, a disabled user's pair, a Bearer token it did not issue and a `Frappe-Authorization-Source` for another doctype with its own 401 before Dockethand runs. With a valid session cookie for one user and another user's token, Frappe keeps the cookie's user: without the session's CSRF token Frappe refuses the POST first (400, `CSRFTokenError`); with it, the endpoint answers 401 because the token is not that user's. Nothing runs and no row is written (observed with Kiri's session and Sione's token).
+5. The user is a System User holding Dockethand User; else 403.
+6. Dockethand Settings `enabled` and `mcp_enabled` both on; else 403. This comes after steps 4 and 5, so only a Dockethand user learns whether MCP is on: anyone else gets the same 401 or 403 either way.
+7. For `tools/call`: the tool is a read tool in the registry, else -32602; the user's MCP calls in the last hour (Dockethand Tool Log rows with source MCP) are below `mcp_calls_per_hour` (0 or empty means 120), else 429 with `Retry-After` (seconds until the oldest call in the hour leaves the window) and nothing runs or is logged.
 
-Every 401 and 403 the endpoint sends carries `WWW-Authenticate: Token realm="Foreman"`. Frappe would otherwise replace the header on those statuses with `Bearer resource_metadata="…"` when OAuth Settings publishes protected-resource metadata; the endpoint's header is set through `frappe.local.response_headers`, which Frappe applies last. Refusals Frappe makes before the endpoint runs carry Frappe's header; on the demo site that was `Bearer resource_metadata="http://foreman.localhost/.well-known/oauth-protected-resource"` with body `{"exc_type":"AuthenticationError"}`.
+Every 401 and 403 the endpoint sends carries `WWW-Authenticate: Token realm="Dockethand"`. Frappe would otherwise replace the header on those statuses with `Bearer resource_metadata="…"` when OAuth Settings publishes protected-resource metadata; the endpoint's header is set through `frappe.local.response_headers`, which Frappe applies last. Refusals Frappe makes before the endpoint runs carry Frappe's header; on the demo site that was `Bearer resource_metadata="http://dockethand.localhost/.well-known/oauth-protected-resource"` with body `{"exc_type":"AuthenticationError"}`.
 
 The call then runs as that user through `ToolRegistry.run` with an empty session and turn, `page` null and `call_id` the request id, so the allowlists, field checks and ERPNext permissions are the panel's. An unexpected exception goes to the Error Log and comes back as an internal error result, with no traceback.
 
@@ -722,11 +722,11 @@ The call then runs as that user through `ToolRegistry.run` with an empty session
 | 413  | -32600 | Body over 64 KB; `data` has `limit`                                                                                                                                          |
 | 200  | -32602 | `tools/call` with an unknown or write tool, a missing name or non-object arguments, or `tools/list` with a cursor                                                            |
 | 401  | -31001 | Not authenticated (step 4)                                                                                                                                                   |
-| 403  | -31003 | Turned off, not a Foreman User, a website user, or a disallowed origin                                                                                                       |
+| 403  | -31003 | Turned off, not a Dockethand User, a website user, or a disallowed origin                                                                                                    |
 | 429  | -31029 | Hourly limit; `data` has `limit` and `window_seconds`; `Retry-After` header                                                                                                  |
 
--32020 and -32022 are the codes MCP 2026-07-28 defines. -31001, -31003 and -31029 are Foreman's own, outside the range JSON-RPC 2.0 reserves; MCP defines no codes for these cases (ADR 0011).
+-32020 and -32022 are the codes MCP 2026-07-28 defines. -31001, -31003 and -31029 are Dockethand's own, outside the range JSON-RPC 2.0 reserves; MCP defines no codes for these cases (ADR 0011).
 
 ### 8.4 Log marker
 
-Each `tools/call` that runs writes one Foreman Tool Log row under the key's user with `source` MCP, `session` and `turn` empty, `call_id` the request id, `client` the `clientInfo` name and version from the request's `_meta` (empty for a call on a 2025 revision, where `clientInfo` comes only with `initialize`), and `input` the arguments as JSON, cut to 4,000 characters with a note of how many were left out. The panel's rows have `source` Panel. `tools/list`, `server/discover`, `initialize` and refused requests write no row.
+Each `tools/call` that runs writes one Dockethand Tool Log row under the key's user with `source` MCP, `session` and `turn` empty, `call_id` the request id, `client` the `clientInfo` name and version from the request's `_meta` (empty for a call on a 2025 revision, where `clientInfo` comes only with `initialize`), and `input` the arguments as JSON, cut to 4,000 characters with a note of how many were left out. The panel's rows have `source` Panel. `tools/list`, `server/discover`, `initialize` and refused requests write no row.

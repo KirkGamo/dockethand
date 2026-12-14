@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>Foreman panel prototype</title>
+		<title>Dockethand panel prototype</title>
 		<style>
 			/* ==========================================================================
    1. Tokens
@@ -243,7 +243,7 @@
 				--focus-red: 0px 0px 0px 3px #751819cc;
 			}
 
-			/* Foreman brand: the only colours that are not Espresso tokens, one value each in both
+			/* Dockethand brand: the only colours that are not Espresso tokens, one value each in both
    themes. Zinc and scribe are used by the light docket only; the dark docket body is
    built from Espresso tokens. */
 			:root {
@@ -778,7 +778,7 @@
 			}
 
 			/* ==========================================================================
-   3. Foreman panel
+   3. Dockethand panel
    Inputs: Espresso tokens and the four --fm-* brand colours only.
    ========================================================================== */
 
@@ -2616,12 +2616,12 @@
 									aria-expanded="true"
 									aria-controls="fm-drawer"
 									aria-keyshortcuts="Control+J"
-									title="Foreman (Ctrl+J)"
+									title="Dockethand (Ctrl+J)"
 								>
 									<svg class="fm-launcher__mark" aria-hidden="true">
 										<use href="#fm-glyph" />
 									</svg>
-									<span class="fm-launcher__label">Foreman</span>
+									<span class="fm-launcher__label">Dockethand</span>
 								</button>
 								<button
 									class="desk-icon-btn"
@@ -2802,7 +2802,7 @@
 										id="fm-resize"
 										role="separator"
 										aria-orientation="vertical"
-										aria-label="Resize Foreman panel"
+										aria-label="Resize Dockethand panel"
 										aria-valuemin="360"
 										aria-valuemax="640"
 										aria-valuenow="420"
@@ -2812,7 +2812,7 @@
 										<svg class="fm-avatar" aria-hidden="true">
 											<use href="#fm-glyph" />
 										</svg>
-										<h2 id="fm-title">Foreman</h2>
+										<h2 id="fm-title">Dockethand</h2>
 										<div class="fm-header__tools">
 											<button
 												class="fm-icon-btn"
@@ -2838,7 +2838,7 @@
 												class="fm-icon-btn"
 												type="button"
 												data-action="close"
-												aria-label="Close Foreman"
+												aria-label="Close Dockethand"
 												title="Close (Esc)"
 											>
 												<svg aria-hidden="true"><use href="#i-x" /></svg>
@@ -2856,7 +2856,7 @@
 												class="fm-icon-btn"
 												type="button"
 												data-action="remove-context"
-												aria-label="Stop sharing Harbour Warehouse with Foreman"
+												aria-label="Stop sharing Harbour Warehouse with Dockethand"
 											>
 												<svg aria-hidden="true"><use href="#i-x" /></svg>
 											</button>
@@ -2891,7 +2891,7 @@
 									<form class="fm-composer" id="fm-composer">
 										<div class="fm-composer__box">
 											<label class="visually-hidden" for="fm-input"
-												>Message Foreman</label
+												>Message Dockethand</label
 											>
 											<textarea
 												id="fm-input"
@@ -3206,7 +3206,7 @@
 						"</span></button>" +
 						'<div class="fm-trace" id="' +
 						id +
-						'"><div class="fm-trace__inner" hidden><ol aria-label="What Foreman read">' +
+						'"><div class="fm-trace__inner" hidden><ol aria-label="What Dockethand read">' +
 						items +
 						"</ol></div></div></div>"
 					);
@@ -3592,7 +3592,7 @@
 						.join("");
 					return (
 						'<div class="fm-empty"><h3>Ask about stock, jobs, orders or money.</h3>' +
-						"<p>Foreman reads ERPNext with your permissions and asks before it changes anything.</p>" +
+						"<p>Dockethand reads ERPNext with your permissions and asks before it changes anything.</p>" +
 						'<ul class="fm-prompts" aria-label="Suggested questions">' +
 						items +
 						"</ul></div>"

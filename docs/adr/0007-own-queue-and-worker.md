@@ -8,7 +8,7 @@ A turn can take tens of seconds. Running it in a web request would hold a web wo
 
 ## Decision
 
-`send_message` stores the turn and enqueues it, after commit, on an RQ queue named `foreman`, served by a dedicated `queue-foreman` worker container. The job runs as the sending user, re-checks that its turn is still the session's running turn, and streams events over Frappe's realtime channel after each commit. The job times out 45 seconds after the turn's deadline, which is before `send_message` would treat a turn still marked as running as dead (60 seconds after the deadline).
+`send_message` stores the turn and enqueues it, after commit, on an RQ queue named `dockethand`, served by a dedicated `queue-dockethand` worker container. The job runs as the sending user, re-checks that its turn is still the session's running turn, and streams events over Frappe's realtime channel after each commit. The job times out 45 seconds after the turn's deadline, which is before `send_message` would treat a turn still marked as running as dead (60 seconds after the deadline).
 
 ## Consequences
 
