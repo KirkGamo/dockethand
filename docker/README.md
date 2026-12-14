@@ -44,7 +44,7 @@ Check that every service is up:
 docker compose -f docker/compose.yaml ps -a
 ```
 
-`configurator` and `create-site` are one-off jobs and should show `Exited (0)`; the rest should be `Up`.
+`configurator`, `create-site` and `migrate-other-sites` are one-off jobs and should show `Exited (0)`; the rest should be `Up`.
 
 ## Demo data
 
@@ -194,11 +194,15 @@ docker compose -f docker/compose.yaml exec backend bench --site dockethand.local
 
 ## A second site
 
-The stack can serve more than one site. The `frontend` service sends each request to the site its host name names: every site on the bench answers at `http://<site name>:8080`, and any other host name, including `localhost` and `127.0.0.1`, gets the demo site, as it always has. The list of sites is read when `frontend` starts and again every five seconds, so a site added or removed is reachable, or gone, within five seconds without a restart. A browser keeps a separate sign-in for each site, and a session from one site is not accepted by another.
+The stack can serve more than one site. The `frontend` service sends each request to the site its host name names: every site on the bench answers at `http://<site name>:8080`, and any other host name, including `localhost` and `127.0.0.1`, gets the demo site, as it always has. The list of sites is read when `frontend` starts and again every five seconds, so a site added or removed is reachable, or gone, within five seconds without a restart. Each new list is checked with `nginx -t` before it is used; one nginx refuses is logged by `frontend` and the previous list stays. Site names longer than 100 characters are not served. A browser keeps a separate sign-in for each site, and a session from one site is not accepted by another.
+
+Adding or removing a site reloads the web server, which drops every open panel connection on all sites for a few seconds. The panel reconnects and catches up by itself, but do not add or remove a site during a demo.
 
 The usual second site is `plain.localhost`: ERPNext and Dockethand installed, no demo data, for checking that the app works on an ordinary site.
 
 ### Adding it
+
+Run it with the stack up and no `up` in progress; it refuses to run on a stack that has not been configured yet.
 
 ```powershell
 docker compose -f docker/compose.yaml run --rm extra-site add
@@ -209,7 +213,15 @@ This takes about two and a half minutes. It runs `bench new-site plain.localhost
 - `mute_emails` 1, because the stack has no mail server and nothing on a test site should be sent;
 - `host_name` `http://plain.localhost:8080`, so links in emails and PDFs, and the origin check on Dockethand's MCP endpoint, use the address the site is served at.
 
-It is not marked as the demo site, so `dockethand-reset` refuses it. `extra-site` refuses to touch the demo site, by its name or by that mark, and refuses to add a site that already exists. For another name, pass it with `-e EXTRA_SITE=other.localhost`; only `dockethand.localhost` and `plain.localhost` resolve inside the stack, which matters only for report PDFs (see [PDFs](#pdfs)).
+It is not marked as the demo site, so `dockethand-reset` refuses it. `extra-site` refuses to touch the demo site, by its name or by that mark, and refuses to add a site that already exists. For another name of at most 100 characters, pass it before the service name, here and for `remove`:
+
+```powershell
+docker compose -f docker/compose.yaml run --rm -e EXTRA_SITE=other.localhost extra-site add
+```
+
+Only `dockethand.localhost` and `plain.localhost` resolve inside the stack, which matters only for report PDFs (see [PDFs](#pdfs)).
+
+If `add` fails or is interrupted, `bench new-site` leaves what it made so far. Run `remove` with the same name to clear it, then `add` again. If `remove` says there is no site because the folder has no `site_config.json` yet, nothing was installed: delete the folder with `docker compose -f docker/compose.yaml exec backend rm -rf sites/plain.localhost` (check the name twice) and add again.
 
 ### Using it
 
@@ -223,7 +235,7 @@ docker compose -f docker/compose.yaml exec backend bench --site plain.localhost 
 
 Dockethand on the plain site uses the provider in its own Dockethand Settings (Gemini by default, with the same key and quota as the demo site). To ask questions without a model call, switch replay on for that site only (`bench --site plain.localhost dockethand-replay on`; it answers only the demo prompts) or set the provider to `scripted`.
 
-Every `up` migrates the other sites after the demo site, so a rebuild reaches the plain site too. A failed migration there is reported in `docker compose -f docker/compose.yaml logs create-site` and does not stop the stack.
+Every `up` migrates the other sites too, in the one-off `migrate-other-sites` service. It starts once the demo site is ready and nothing waits for it, so the demo site comes back as fast as before however long the other sites take. Each site's migration is stopped after 15 minutes. If any fails, the service shows `Exited (1)` in `ps -a`; read why with `docker compose -f docker/compose.yaml logs migrate-other-sites`, and run that site's migration again by hand with `docker compose -f docker/compose.yaml exec backend bench --site plain.localhost migrate`.
 
 ### Removing it
 
