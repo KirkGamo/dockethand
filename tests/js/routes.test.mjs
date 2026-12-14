@@ -15,7 +15,10 @@ import {
 } from "../../dockethand/public/js/dockethand/routes.js";
 
 test("the full page is /desk/dockethand, with a link per conversation", () => {
-	assert.deepEqual(full_page_route("ses_0123456789abcdef"), ["dockethand", "ses_0123456789abcdef"]);
+	assert.deepEqual(full_page_route("ses_0123456789abcdef"), [
+		"dockethand",
+		"ses_0123456789abcdef",
+	]);
 	assert.deepEqual(full_page_route(null), ["dockethand"]);
 	// Only a session id goes into the route.
 	assert.deepEqual(full_page_route("../item"), ["dockethand"]);
@@ -23,7 +26,10 @@ test("the full page is /desk/dockethand, with a link per conversation", () => {
 	assert.equal(is_full_page(["dockethand", "ses_x1"]), true);
 	assert.equal(is_full_page(["Form", "Item", "dockethand"]), false);
 	assert.equal(is_full_page(null), false);
-	assert.equal(full_page_session(["dockethand", "ses_0123456789abcdef"]), "ses_0123456789abcdef");
+	assert.equal(
+		full_page_session(["dockethand", "ses_0123456789abcdef"]),
+		"ses_0123456789abcdef"
+	);
 	assert.equal(full_page_session(["dockethand"]), null);
 	assert.equal(full_page_session(["dockethand", "turn_x"]), null);
 	assert.equal(full_page_session(["dockethand", "ses_<x>"]), null);

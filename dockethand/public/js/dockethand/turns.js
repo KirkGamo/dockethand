@@ -757,7 +757,9 @@ export function failure_view(error) {
 			return {
 				tone: "quiet",
 				icon: "minus-circle",
-				message: __("Stopped. Nothing was changed. Dockethand won't remember this answer."),
+				message: __(
+					"Stopped. Nothing was changed. Dockethand won't remember this answer."
+				),
 				retry: false,
 			};
 		case "model_unreachable":

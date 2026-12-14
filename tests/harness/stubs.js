@@ -58,7 +58,10 @@
 		call(options) {
 			H.calls.push({ method: options.method, type: options.type, args: options.args });
 			console.info("[harness] call", options.method, options.args);
-			const reply = H.answer(options.method.replace("dockethand.api.", ""), options.args || {});
+			const reply = H.answer(
+				options.method.replace("dockethand.api.", ""),
+				options.args || {}
+			);
 			return new Promise((resolve, reject) => {
 				setTimeout(
 					() =>

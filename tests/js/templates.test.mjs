@@ -45,7 +45,10 @@ test("HTML is inserted only from the Markdown renderer and fixed icon strings", 
 
 test("the answer's HTML passes through DOMPurify after the renderer", () => {
 	const read = (path) => readFileSync(fileURLToPath(new URL(path, ROOT)), "utf8");
-	assert.match(read("dockethand/components/Answer.vue"), /return sanitise\(\s*render_markdown\(/);
+	assert.match(
+		read("dockethand/components/Answer.vue"),
+		/return sanitise\(\s*render_markdown\(/
+	);
 	const sanitiser = read("dockethand/sanitise.js");
 	assert.match(sanitiser, /import DOMPurify from "dompurify"/);
 	assert.match(sanitiser, /ALLOWED_URI_REGEXP: DESK_HREF/);

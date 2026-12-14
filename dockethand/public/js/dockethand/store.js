@@ -151,7 +151,9 @@ export function ask(text) {
 			state.restore_draft = text;
 			turns.announce(
 				state,
-				__("Dockethand is still answering. Your question is in the message box to send next.")
+				__(
+					"Dockethand is still answering. Your question is in the message box to send next."
+				)
 			);
 		}
 		return outcome;
