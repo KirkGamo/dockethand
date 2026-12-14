@@ -44,6 +44,88 @@ Prompts 1 and 7 are marked **cut if late**: skip them and the rest still tells t
 6. Check the model allowance: the free Gemini tier allows 15 requests a minute and 500 a day for `gemini-3.5-flash-lite`, shown on the usage page of the Google AI Studio project. The demo uses two requests per prompt, about 20 for the ten, plus any questions from the audience. Send one warm-up question in Sione's window ("How much 310UB40 do we have and where?"), then start a new conversation.
 7. Have ready: the replay command, the backup video, the repository open on its pull requests, and [architecture.md](architecture.md).
 
+## The short path: Administrator only (about 8 minutes)
+
+An easier version of the demo in one browser window and one account. Use it when there is no time to set up four sign-ins, or as a first run-through. It keeps the reads, the sign-off, the change to a draft and the audit trail. It cannot show a refusal, because Administrator may read everything, and it skips the role-based home pages.
+
+**Set up**
+
+1. Reset the site and check replay is off, as in "Thirty minutes before" above (steps 1 to 3).
+2. In one browser window, sign in at http://dockethand.localhost:8080 as `Administrator`. The password is `ADMIN_PASSWORD` in `docker/.env`.
+3. Open the Tasman Ridge home at `/desk/tasman-ridge` and press `Ctrl+J` to open the panel.
+
+Type each prompt; the starter questions the panel offers Administrator may differ from the ones below. The rehearsal script runs the prompts as the four demo users, not as Administrator, so ask A1 once before the audience arrives.
+
+### A1. Stock of a section (home page)
+
+Type: **How much 310UB40 do we have and where?**
+
+What appears: 56.4 m on hand, 38.4 m in Raw Steel Yard and 18 m in Fabrication WIP, with 96 m on order. Open the trace under the answer: the record type, the filter and the row count, with a link to the same list in ERPNext.
+
+Say: the answer is read from the stock records as the signed-in user, and the trace shows where each figure came from.
+
+### A2. Projects over budget or late (same page, new conversation)
+
+Type: **Which projects are over budget or running late?**
+
+What appears: four open projects checked; Coastal Distribution Centre over budget ($244,737 against $226,000) and 14 days late†, Harbour Warehouse within budget but 6 days late† with 5 overdue tasks†.
+
+Say: the tool adds up cost from timesheets, purchases and consumed materials in code; the model only phrases the result.
+
+### A3. Can we build 20 portal frames (Harbour Warehouse project)
+
+Open `/desk/project/PROJ-0003` and start a new conversation there. The panel's context chip names the project.
+
+Type: **Can we build 20 PF-18 portal frames this week? What are we short of?**
+
+What appears: three components short: 71.6 m of 410UB54, 256.8 m of 360UB45 and 174 M20 bolts. Six frames could be built now.
+
+### A4. Material request (same page, same conversation)
+
+Type: **Raise a material request for those shortages against the Harbour project.**
+
+What appears: a docket for 72 m, 264 m and 174 bolts, in whole stock lengths. Nothing is saved yet. Press the sign-off button: a draft material request is created, with a link to it.
+
+Say: Dockethand prepares; a person signs off; the result is a draft in ERPNext, never a submitted document.
+
+### A5. Purchase order (home page, new conversation)
+
+Go back to `/desk/tasman-ridge` and start a new conversation.
+
+Type: **Order 2,000 M20 bolts from our usual supplier at the last price.**
+
+What appears: a purchase order docket for Pacific Fasteners Ltd, 2,000 bolts at $3.12, total $7,176.00 with GST, and the assumptions it made. Sign it off: a draft purchase order is created. Its number depends on the day the site was seeded (PUR-ORD-2026-00041, or 00043 on a site seeded on a Monday); read it off the screen.
+
+### A6. Make that 2,500 bolts (same conversation)
+
+Type: **Make that 2,500 bolts.**
+
+What appears: a "Change to purchase order" docket for the draft from A5: 2,500 ea with "was 2,000 ea", total $7,176.00 to $8,970.00, and a warning that 2,500 is more than three times the largest of the last 2 orders (700). Sign it off, then open the draft: it shows 2,500 and is still a draft.
+
+Say: it took the correction instead of raising a second order, it pushed back on the quantity, and the person still decides.
+
+### A7. A recalled heat (optional)
+
+Type, in a new conversation: **The mill has recalled heat HR24117. Where did that steel go?**
+
+What appears: 240 m of 360UB45 received, 119.2 m still in Raw Steel Yard, 112.8 m used for Harbour Warehouse and 8 m for Te Rapa Cold Store, with the work orders. Administrator sees the project names; a user without access to projects would see only their IDs and a line saying the names were left out.
+
+### A8. Control and the audit trail (no change of user)
+
+Administrator is a System Manager, so the control screens are one click away, under "Assistant records" in the sidebar:
+
+- **Actions** (`/desk/dockethand-action`): each proposal from A4 to A6, who signed it off and the document it made.
+- **Tool log** (`/desk/dockethand-tool-log`): every tool call with its input, row count and duration.
+- **Usage dashboard**: questions, tool calls, proposals, tokens and the cost estimate.
+- **Assistant settings** (`/desk/dockethand-settings`): the record types and reports Dockethand may read, and which of them it may prepare or change.
+
+Say:
+
+- Dockethand runs as the signed-in user, with ERPNext's own permissions. Administrator may read everything, so this path shows no refusal; a shop floor supervisor who asks "Who owes us money more than 30 days overdue?" is told he has no permission to read sales invoices (prompt 8 below).
+- No one can edit or delete the log rows through Desk or the API, Administrator included.
+
+Then go to "Closing" below. To clean up afterwards, discard the drafts from the panel or reset the site.
+
 ## The problem (1 minute)
 
 Say:
