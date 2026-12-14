@@ -20,7 +20,7 @@ from dockethand.defaults import (
 	resolve_model,
 )
 from dockethand.failures import failure_message
-from dockethand.starter_prompts import page_prompts, role_prompts, select_prompts
+from dockethand.starter_prompts import Needs, page_prompts, role_prompts, select_prompts
 
 PACKAGE = Path(__file__).resolve().parent.parent / "dockethand"
 
@@ -73,6 +73,11 @@ def test_a_stopped_answer_says_it_will_not_be_remembered() -> None:
 
 # Starter prompts
 
+
+def anything(needs: Needs) -> bool:
+	return True
+
+
 DEMO_ROLES = {
 	"director": ["System Manager", "Accounts Manager", "Projects Manager", "Dockethand User"],
 	"project_manager": ["Projects Manager", "Projects User", "Sales User", "Purchase User", "Stock User"],
@@ -114,17 +119,19 @@ DEMO_PROMPTS = {
 
 @pytest.mark.parametrize("user", DEMO_ROLES)
 def test_each_demo_user_keeps_the_demo_prompts_for_their_job(user: str) -> None:
-	assert role_prompts(DEMO_ROLES[user], demo=True) == DEMO_PROMPTS[user]
+	assert role_prompts(DEMO_ROLES[user], demo=True, can_answer=anything) == DEMO_PROMPTS[user]
 
 
 def test_the_supervisor_is_never_offered_receivables() -> None:
 	# The supervisor cannot read receivables, so is never offered the question.
 	for demo in (True, False):
-		assert not any("owes" in text for text in role_prompts(DEMO_ROLES["supervisor"], demo=demo))
+		assert not any(
+			"owes" in text for text in role_prompts(DEMO_ROLES["supervisor"], demo=demo, can_answer=anything)
+		)
 
 
 def test_a_demo_user_with_no_known_role_gets_the_demo_fallback() -> None:
-	assert role_prompts(["Dockethand User"], demo=True) == [
+	assert role_prompts(["Dockethand User"], demo=True, can_answer=anything) == [
 		"How much 310UB40 do we have and where?",
 		"What is arriving this week?",
 		"Which work orders are in progress?",
@@ -133,7 +140,7 @@ def test_a_demo_user_with_no_known_role_gets_the_demo_fallback() -> None:
 
 @pytest.mark.parametrize("demo", [True, False])
 def test_a_user_with_no_known_role_still_gets_prompts(demo: bool) -> None:
-	assert len(role_prompts(["Dockethand User"], demo=demo)) == 3
+	assert len(role_prompts(["Dockethand User"], demo=demo, can_answer=anything)) == 3
 
 
 @pytest.mark.parametrize(
@@ -141,33 +148,35 @@ def test_a_user_with_no_known_role_still_gets_prompts(demo: bool) -> None:
 	[
 		(["Accounts User"], "Who owes us money more than 30 days overdue?"),
 		(["Projects User"], "Which projects are over budget or running late?"),
-		(["Purchase User"], "What do we need to reorder?"),
+		(["Purchase User"], "Which purchase orders are late?"),
 		(["Sales User"], "Which sales orders are still to be delivered?"),
 		(["Manufacturing User"], "Which work orders are in progress?"),
 		(["Stock User"], "What do we need to reorder?"),
 	],
 )
 def test_a_plain_site_follows_erpnexts_own_roles(roles: list[str], first: str) -> None:
-	assert role_prompts(roles, demo=False)[0] == first
+	assert role_prompts(roles, demo=False, can_answer=anything)[0] == first
 
 
 @pytest.mark.parametrize("demo", [True, False])
 @pytest.mark.parametrize("doctype", ["Batch", "Item", "Project", "Sales Invoice", "Work Order"])
 def test_form_pages_get_two_prompts_about_the_record(doctype: str, demo: bool) -> None:
-	assert len(page_prompts(doctype, "form", demo=demo)) == 2
+	assert len(page_prompts(doctype, "form", demo=demo, can_answer=anything)) == 2
 
 
 def test_lists_and_other_doctypes_get_no_page_prompts() -> None:
-	assert page_prompts("Item", "list", demo=True) == []
-	assert page_prompts("Customer", "form", demo=True) == []
-	assert page_prompts(None, demo=False) == []
+	assert page_prompts("Item", "list", demo=True, can_answer=anything) == []
+	assert page_prompts("Customer", "form", demo=True, can_answer=anything) == []
+	assert page_prompts(None, demo=False, can_answer=anything) == []
 
 
 @pytest.mark.parametrize("demo", [True, False])
 def test_page_prompts_come_first_and_are_labelled(demo: bool) -> None:
-	chosen = select_prompts(DEMO_ROLES["supervisor"], {"view": "form", "doctype": "Item"}, demo=demo)
+	chosen = select_prompts(
+		DEMO_ROLES["supervisor"], {"view": "form", "doctype": "Item"}, demo=demo, can_answer=anything
+	)
 	assert [prompt["kind"] for prompt in chosen] == ["page", "page", "role", "role", "role"]
-	assert select_prompts(DEMO_ROLES["supervisor"], None, demo=demo)[0]["kind"] == "role"
+	assert select_prompts(DEMO_ROLES["supervisor"], None, demo=demo, can_answer=anything)[0]["kind"] == "role"
 
 
 # Storage codec

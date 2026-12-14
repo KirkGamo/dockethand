@@ -21,10 +21,11 @@ from dockethand.context import system_prompt, user_context
 from dockethand.failures import failure_message
 from dockethand.realtime import CACHE_GRACE_SECONDS, read_snapshot, request_stop
 from dockethand.settings import Config, load_config
-from dockethand.starter_prompts import select_prompts
+from dockethand.starter_prompts import Needs, select_prompts
 from dockethand.store import ACTION, SESSION, TURN, action_dict, draft_state
 from dockethand.times import from_db, to_db, utcnow
-from dockethand.tools import changes, writes
+from dockethand.tools import changes, reports, writes
+from dockethand.tools.base import unreadable
 from dockethand.tools.registry import get_registry
 
 # A running turn older than its timeout plus this is dead: its worker is gone (section 5.1).
@@ -467,8 +468,17 @@ def list_sessions(start: int = 0, page_length: int = 20) -> dict[str, Any]:
 @frappe.whitelist(methods=["GET"])
 def get_starter_prompts(page: str | dict | None = None) -> dict[str, Any]:
 	_require_dockethand_user()
-	prompts = select_prompts(frappe.get_roles(), messages.clean_page(page), demo=is_demo_site())
+	page_context = messages.clean_page(page)
+	prompts = select_prompts(frappe.get_roles(), page_context, demo=is_demo_site(), can_answer=_can_answer)
 	return {"ok": True, "prompts": prompts}
+
+
+def _can_answer(needs: Needs) -> bool:
+	"""Whether the tools would answer a starter prompt for the user, by the checks the tools make:
+	`unreadable` is `require` without raising, and `can_run` is run_report's."""
+	return all(unreadable(doctype) is None for doctype in needs.doctypes) and all(
+		reports.can_run(report) for report in needs.reports
+	)
 
 
 def _locked(name: str) -> Any:

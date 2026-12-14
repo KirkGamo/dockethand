@@ -196,12 +196,12 @@ def test_the_worker_builds_what_was_accepted_whatever_it_reads_now(site: Site) -
 
 
 @pytest.mark.parametrize("demo", [True, False])
-def test_the_replay_fallback_suggests_the_sites_own_starter_prompts(site: Site, demo: bool) -> None:
+def test_the_replay_fallback_suggests_only_the_demo_sites_prompts(site: Site, demo: bool) -> None:
 	clients = importlib.import_module("dockethand.clients")
 	prompts = importlib.import_module("dockethand.starter_prompts")
 	site.demo = demo
 	client = clients.replay_client()
 	replay = getattr(client, "inner", client)
-	assert replay.suggestions == tuple(prompts.role_prompts(["Purchase User"], demo=demo))
-	# Off the demo site nothing the fallback offers names the demo's supplier or bolts.
-	assert any("Pacific Fasteners" in text for text in replay.suggestions) is demo
+	everything = prompts.role_prompts(["Purchase User"], demo=True, can_answer=lambda needs: True)
+	# The script answers only the demo's questions, so a plain site is offered none of them.
+	assert replay.suggestions == (tuple(everything) if demo else ())

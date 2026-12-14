@@ -423,7 +423,9 @@ def test_table_cells_keep_pipes_and_line_breaks_inside_the_cell() -> None:
 def test_the_fallback_suggests_only_the_askers_own_prompts_the_script_answers(
 	roles: list[str], suggested: str
 ) -> None:
-	client = ReplayClient(SCRIPT, suggestions=tuple(role_prompts(roles, demo=True)))
+	client = ReplayClient(
+		SCRIPT, suggestions=tuple(role_prompts(roles, demo=True, can_answer=lambda needs: True))
+	)
 	assert play(client, [ask("What's the weather like?")]).text == suggested
 
 

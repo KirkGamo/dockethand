@@ -114,9 +114,12 @@ def replay_client() -> LLMClient:
 	def log(asked: str, key: str | None) -> None:
 		logger.info(f"replay: {key or 'fallback'} for {frappe.session.user}: {asked[:120]!r}")
 
-	# Off the demo site the suggestions are the generic prompts, so the fallback never offers a
-	# question about the demo's records.
-	suggestions = tuple(role_prompts(frappe.get_roles(), demo=is_demo_site()))
+	# The script answers only the demo's questions, so off the demo site the fallback suggests none.
+	suggestions = (
+		tuple(role_prompts(frappe.get_roles(), demo=True, can_answer=lambda needs: True))
+		if is_demo_site()
+		else ()
+	)
 	client = ReplayClient(script, on_play=log, suggestions=suggestions)
 	return PacedClient(client, pause_ms / 1000) if pause_ms > 0 else client
 
