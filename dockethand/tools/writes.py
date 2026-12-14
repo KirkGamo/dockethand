@@ -379,6 +379,126 @@ def find_warehouse(text: str) -> str:
 	return find_record("Warehouse", text.strip())["name"]
 
 
+ITEM_DEFAULT = "the item's default warehouse"
+COMPANY_DEFAULT = "the company's default warehouse"
+
+
+def order_warehouse(text: str, company: str) -> str:
+	"""The warehouse the user named for an order. One that is not the order company's, is a group or is
+	disabled is refused in words rather than swapped for another; `find_record` reads through
+	`frappe.get_list`, so one the user may not read is not found at all."""
+	require("Warehouse")
+	row = find_record("Warehouse", text.strip(), ["company", "is_group", "disabled"])
+	name = row["name"]
+	if row.get("company") != company:
+		raise ToolError(
+			f"Warehouse {name} belongs to {row.get('company') or 'no company'}, not {company}, so this order "
+			f"cannot be delivered there. Ask the user for a warehouse of {company}.",
+			summary=_("Could not prepare a purchase order: {0} is not a warehouse of {1}").format(
+				name, company
+			),
+		)
+	if row.get("is_group"):
+		raise ToolError(
+			f"{name} is a group of warehouses, so nothing can be delivered to it. Ask the user which "
+			"warehouse in it the order should go to.",
+			summary=_("Could not prepare a purchase order: {0} is a group of warehouses").format(name),
+		)
+	if row.get("disabled"):
+		raise ToolError(
+			f"Warehouse {name} is disabled. Ask the user for another warehouse.",
+			summary=_("Could not prepare a purchase order: {0} is disabled").format(name),
+		)
+	return name
+
+
+def usable_warehouse(name: str | None, company: str) -> bool:
+	"""Whether a warehouse found as a default may take this order: the user can read it, and it is an
+	enabled warehouse of the company, not a group. One that is not is passed over for the next default."""
+	if not name or unreadable("Warehouse") is not None:
+		return False
+	rows = frappe.get_list(
+		"Warehouse", filters={"name": name}, fields=["name", "company", "is_group", "disabled"], limit=1
+	)
+	return (
+		bool(rows)
+		and rows[0].get("company") == company
+		and not rows[0].get("is_group")
+		and not rows[0].get("disabled")
+	)
+
+
+def last_order_warehouse(code: str, supplier: str, company: str) -> tuple[str, str] | None:
+	"""The order and warehouse of the newest submitted purchase order line for the item from this
+	supplier to this company whose warehouse may still take an order. None when purchase orders are
+	unreadable."""
+	if unreadable("Purchase Order") is not None:
+		return None
+	rows = frappe.get_list(
+		"Purchase Order",
+		filters=[
+			["Purchase Order", "docstatus", "=", 1],
+			["Purchase Order", "supplier", "=", supplier],
+			["Purchase Order", "company", "=", company],
+			["Purchase Order Item", "item_code", "=", code],
+		],
+		fields=["name", "items.item_code as item_code", "items.warehouse as warehouse"],
+		order_by="transaction_date desc, name desc",
+		limit=20,
+	)
+	checked: set[str] = set()
+	for row in rows:
+		warehouse = row.get("warehouse")
+		if row.get("item_code") != code or not warehouse or warehouse in checked:
+			continue
+		checked.add(warehouse)
+		if usable_warehouse(warehouse, company):
+			return row["name"], warehouse
+	return None
+
+
+def fallback_warehouse(code: str, supplier: str, company: str) -> tuple[str, str] | None:
+	"""For a stock item with no default warehouse: the one on the supplier's last order for it, else
+	the company's default warehouse (Company `default_warehouse`, which the setup wizard sets to its
+	Stores warehouse; v16 Stock Settings has none). Each with the words the docket uses for it."""
+	if last := last_order_warehouse(code, supplier, company):
+		return last[1], f"the warehouse on the last order from {supplier} ({last[0]})"
+	default = frappe.get_cached_value("Company", company, "default_warehouse")
+	if usable_warehouse(default, company):
+		return default, COMPANY_DEFAULT
+	return None
+
+
+def delivery_assumptions(placed: list[tuple[str, str, str | None]], count: int) -> list[str]:
+	"""Where an order's lines go, for the lines whose warehouse Dockethand chose. `placed` holds
+	(item code, warehouse, why) per line with a warehouse; why is None for a warehouse the user named,
+	which needs no "Assumed" line. Lines that all went to their item's default keep the one sentence."""
+	chosen = [line for line in placed if line[2]]
+	if not chosen:
+		return []
+	everyone = len(chosen) == len(placed)
+	if everyone and all(why == ITEM_DEFAULT for _code, _warehouse, why in chosen):
+		return [place_assumption("Delivered to", [line[1] for line in chosen], ITEM_DEFAULT, count)]
+	groups: dict[tuple[str, str], list[str]] = {}
+	for code, warehouse, why in chosen:
+		groups.setdefault((warehouse, why), []).append(code)
+	if everyone and len(groups) == 1:
+		((warehouse, why),) = groups
+		return [f"Delivered to {warehouse}, {why}."]
+	lines = []
+	for (warehouse, why), codes in groups.items():
+		unique = list(dict.fromkeys(codes))
+		said = why.replace("the item's", "each item's") if len(unique) > 1 else why
+		lines.append(f"Delivered to {warehouse}, {said}: {', '.join(unique)}.")
+	return lines
+
+
+def no_tax_assumption(company: str, kind: str) -> str:
+	"""Said when no tax template applies, so a total without tax is not taken for one with it. Worded
+	for any country: a plain site may have no tax templates at all."""
+	return f"No tax added: {company} has no default {kind} tax template."
+
+
 def project_site_store(project: str) -> str | None:
 	"""The warehouse a project's stock is sent to: where its latest submitted material transfer went.
 	ERPNext has no project warehouse field, so the project's own transfers say where its store is.
@@ -539,9 +659,11 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 		price_list = frappe.db.get_value(
 			"Supplier", supplier, "default_price_list"
 		) or frappe.db.get_single_value("Buying Settings", "buying_price_list")
+		named_place = order_warehouse(tool_input.warehouse, company) if tool_input.warehouse else None
 		rows = []
 		sources: list[RateSource | None] = []
 		places = []
+		placed: list[tuple[str, str, str | None]] = []
 		for line, item in zip(tool_input.lines, items, strict=True):
 			code, unit = item["name"], item["stock_uom"]
 			if not item["is_purchase_item"]:
@@ -593,14 +715,27 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 			warning, note = reorder_check(item, line.quantity, "This order")
 			warnings += [warning] if warning else []
 			notes += [note] if note else []
-			warehouse = item.get("default_warehouse") or item.get("reorder_warehouse")
-			if item["is_stock_item"] and not warehouse:
-				raise ToolError(
-					f"{item_label(item)} has no default warehouse. Ask the user where it should be delivered.",
-					summary=_("Could not prepare a purchase order: no warehouse for {0}").format(code),
-				)
+			why: str | None = None
+			if item["is_stock_item"] and named_place:
+				warehouse = named_place
+			else:
+				warehouse = item.get("default_warehouse") or item.get("reorder_warehouse")
+				why = ITEM_DEFAULT if warehouse else None
+				if item["is_stock_item"] and not warehouse:
+					found = fallback_warehouse(code, supplier, company)
+					if found is None:
+						raise ToolError(
+							f"{item_label(item)} has no default warehouse, no earlier order from {supplier} gives a "
+							f"warehouse this order can use, and neither does {company}'s default. Ask the user "
+							"which warehouse it should be delivered to, then call again with that warehouse.",
+							summary=_("Could not prepare a purchase order: no warehouse for {0}").format(
+								code
+							),
+						)
+					warehouse, why = found
 			if warehouse:
 				places.append(warehouse)
+				placed.append((code, warehouse, why))
 			sources.append(source)
 			rows.append(
 				{
@@ -611,12 +746,11 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 				}
 			)
 		template = default_tax_template("Purchase Taxes and Charges Template", company)
-	if places:
-		assumptions.append(
-			place_assumption("Delivered to", places, "the item's default warehouse", len(items))
-		)
+	assumptions += delivery_assumptions(placed, len(items))
 	if template:
 		assumptions.append(f"GST from the company's default template, {template}.")
+	else:
+		assumptions.append(no_tax_assumption(company, "purchase"))
 	values = {
 		"doctype": "Purchase Order",
 		"company": company,
@@ -744,6 +878,8 @@ def build_quotation(tool_input: ProposeQuotationInput, ctx: ToolContext) -> Draf
 		assumptions.append(f"Valid for {domain.plural(tool_input.valid_days, 'day')} from today.")
 	if template:
 		assumptions.append(f"GST from the company's default template, {template}.")
+	else:
+		assumptions.append(no_tax_assumption(company, "sales"))
 	values: dict[str, Any] = {
 		"doctype": "Quotation",
 		"company": company,
@@ -1228,7 +1364,7 @@ def rate_assumption(source: RateSource, row: Any, currency: str, today: date) ->
 			where = f"from the {source.price_list} price list"
 		case _:
 			where = (
-				f"the price on the last order from {source.party} ({source.order}, "
+				f"at the price on the last order from {source.party} ({source.order}, "
 				f"{domain.show_date(source.order_date, today)})"
 			)
 	rules = applied_rules(row)
@@ -1352,7 +1488,11 @@ def preview(draft: Draft, doc: Any, saved_hash: str, today: date) -> dict[str, A
 		]
 		# Rates go after who and when, before where and tax.
 		split = next(
-			(i for i, line in enumerate(assumptions) if line.startswith(("Delivered", "GST", "Valid"))),
+			(
+				i
+				for i, line in enumerate(assumptions)
+				if line.startswith(("Delivered", "GST", "No tax", "Valid"))
+			),
 			len(assumptions),
 		)
 		assumptions = [*assumptions[:split], *rate_lines, *assumptions[split:]]
