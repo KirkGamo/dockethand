@@ -1,6 +1,6 @@
 # Dockethand for ERPNext
 
-Formerly Foreman, through v0.2.1 ([why it was renamed](docs/adr/0013-rename-to-dockethand.md)).
+Formerly Foreman, through v0.2.1, in the repository `erpnext-foreman` ([why it was renamed](docs/adr/0013-rename-to-dockethand.md)).
 
 Dockethand is an assistant inside ERPNext Desk that answers questions from the ERP's own records and prepares documents for a person to sign off. This repository holds the Frappe app and a Docker Compose stack that runs ERPNext v16.63.0 with six months of demo data for Tasman Ridge Structures Ltd, a fictional New Zealand steel fabrication and construction company. I built it to show what life on ERPNext could look like for a fabricator moving from Microsoft Dynamics 365 Finance and Operations, and how an AI assistant can sit inside an ERP without going around its permissions.
 
@@ -55,7 +55,7 @@ You need Docker Desktop (WSL 2 backend on Windows) with Compose v2.23 or later, 
 
 | Step | Command                                                                                          | Time                                                                    |
 | ---- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| 1    | `git clone https://github.com/KirkGamo/erpnext-foreman.git` then `cd erpnext-foreman`            | Seconds                                                                 |
+| 1    | `git clone https://github.com/KirkGamo/dockethand.git` then `cd dockethand`                      | Seconds                                                                 |
 | 2    | `Copy-Item docker/.env.example docker/.env` (PowerShell) or `cp docker/.env.example docker/.env` | Seconds                                                                 |
 | 3    | Set `GEMINI_API_KEY=` in `docker/.env` to your key                                               | A few minutes if you need to create the key                             |
 | 4    | `docker compose -f docker/compose.yaml up -d --build`                                            | About 6 minutes, 3.5 of them for the seed; longer on a first image pull |
@@ -143,7 +143,7 @@ The agent core is plain Python that the unit tests drive without Frappe. Tools r
 
 M6 delivered: PDFs download with the letter head (#27); the demo path is hardened: loose item names such as "M20 bolts" resolve to one item, material requests go to the work order's warehouses in whole stock lengths, the home workspace is filtered by role, the demo can be replayed without a model, and a rehearsal script runs the demo prompts (#33); and switching replay on or off applies to the very next message (#39).
 
-M7 delivered: the architecture, D365 mapping, fit-gap and demo script documents and the decision records (#36), the screenshots above (#44), and two fixes found while rehearsing: reminders are written one per customer from the invoice records, and the home workspace carries the company's own mark (#45). M7 shipped as [v0.1.1](https://github.com/KirkGamo/erpnext-foreman/releases/tag/v0.1.1).
+M7 delivered: the architecture, D365 mapping, fit-gap and demo script documents and the decision records (#36), the screenshots above (#44), and two fixes found while rehearsing: reminders are written one per customer from the invoice records, and the home workspace carries the company's own mark (#45). M7 shipped as [v0.1.1](https://github.com/KirkGamo/dockethand/releases/tag/v0.1.1).
 
 Added after M7, all merged to `main`:
 
@@ -156,7 +156,7 @@ Added after M7, all merged to `main`:
 
 The security check on the seeded site now prints 139 of 139. Dockethand has eighteen tools: twelve read and six write.
 
-The features added after M7 shipped in [v0.2.0](https://github.com/KirkGamo/erpnext-foreman/releases/tag/v0.2.0). [v0.2.1](https://github.com/KirkGamo/erpnext-foreman/releases/tag/v0.2.1) switched off Frappe's own MCP server when the app is installed. The current release is v0.3.0, which renames the app from Foreman to Dockethand; it has no upgrade path from 0.2.x, so a site that ran Foreman is recreated rather than migrated.
+The features added after M7 shipped in [v0.2.0](https://github.com/KirkGamo/dockethand/releases/tag/v0.2.0). [v0.2.1](https://github.com/KirkGamo/dockethand/releases/tag/v0.2.1) switched off Frappe's own MCP server when the app is installed. The current release is v0.3.0, which renames the app from Foreman to Dockethand; it has no upgrade path from 0.2.x, so a site that ran Foreman is recreated rather than migrated.
 
 Limits worth knowing before a demo:
 
@@ -164,7 +164,7 @@ Limits worth knowing before a demo:
 - **Small-model behaviour.** The demo questions are answered by purpose-built tools that do the arithmetic in code. Questions outside them fall back to generic record queries, where a small model is less reliable.
 - **Data on the free tier.** On Gemini's unpaid tier Google may use prompts and responses to improve its products. The demo data is fictional for that reason; a real deployment would use a paid tier or another provider under a data processing agreement.
 - **Replay mode.** `bench --site dockethand.localhost dockethand-replay on` answers the ten demo prompts without a model. The tools still run as the signed-in user, with every permission check and the same sign-off; only the words are scripted, and they quote the tool results. Other questions get a short answer suggesting those of the user's own starter questions that replay can answer. The switch applies to the very next message; a conversation that was open when it changed ends at that message, so start a new conversation after switching it on or off.
-- **Open work** ([issues](https://github.com/KirkGamo/erpnext-foreman/issues)): none; every issue and pull request is closed.
+- **Open work** ([issues](https://github.com/KirkGamo/dockethand/issues)): none; every issue and pull request is closed.
 - **Heat tracking needs a fresh site.** Batch tracking cannot be turned on for an item that already has stock, so a site seeded before heat tracking has to be recreated (see [Full reset](docker/README.md#full-reset)) to answer the heat prompt.
 - **D365 loaders.** They cover three master-data entities (customers, vendors and released products) only. They were tested against the documented column names and the sample files in the repository, not against a real export.
 - **Cost is an estimate.** It is worked out from the prices per million tokens that an administrator enters on Dockethand Settings, which default to 0.

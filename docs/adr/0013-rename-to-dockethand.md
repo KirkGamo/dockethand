@@ -26,5 +26,5 @@ The rename covers everything the app owns: the Python package and module, the do
 - A site that ran 0.2.x cannot be upgraded to 0.3.0 in place; it is recreated, and its conversations and logs are not carried over.
 - An existing `docker/.env` has to rename `FOREMAN_AUTO_SEED` to `DOCKETHAND_AUTO_SEED`, and the stack now serves http://dockethand.localhost:8080.
 - Old releases (v0.1.0 to v0.2.1), their notes, the screenshots and videos made before the rename, and closed issues and pull requests still say Foreman. They are left as they were.
-- The GitHub repository keeps its name for now; renaming it is a separate decision.
+- The GitHub repository was renamed with the app, from `KirkGamo/erpnext-foreman` to `KirkGamo/dockethand`. GitHub redirects the old address, and the release tags, issues and pull requests carry over under the new one.
 - The CSS class prefix `fm-`, an abbreviation of the old name that no user sees, is unchanged.
