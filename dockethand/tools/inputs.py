@@ -205,6 +205,12 @@ class ProposePurchaseOrderInput(_Input):
 	required_by: str | None = Field(
 		default=None, max_length=10, description=f"Only if the user named a date. {DATE}"
 	)
+	warehouse: str | None = Field(
+		default=None,
+		max_length=140,
+		description="Warehouse to deliver to, only if the user named one. Leave empty for each item's usual "
+		"warehouse.",
+	)
 
 
 class ProposeQuotationInput(_Input):
