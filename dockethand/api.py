@@ -15,6 +15,7 @@ from dockethand.access import can_use_dockethand, store_writes
 from dockethand.agent import actions, messages
 from dockethand.agent.events import EVENT_NAME, action_updated, iso_utc
 from dockethand.agent.tooling import ToolContext
+from dockethand.boot import is_demo_site
 from dockethand.codec import dumps, loads
 from dockethand.context import system_prompt, user_context
 from dockethand.failures import failure_message
@@ -466,7 +467,8 @@ def list_sessions(start: int = 0, page_length: int = 20) -> dict[str, Any]:
 @frappe.whitelist(methods=["GET"])
 def get_starter_prompts(page: str | dict | None = None) -> dict[str, Any]:
 	_require_dockethand_user()
-	return {"ok": True, "prompts": select_prompts(frappe.get_roles(), messages.clean_page(page))}
+	prompts = select_prompts(frappe.get_roles(), messages.clean_page(page), demo=is_demo_site())
+	return {"ok": True, "prompts": prompts}
 
 
 def _locked(name: str) -> Any:
