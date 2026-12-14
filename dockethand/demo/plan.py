@@ -53,15 +53,15 @@ def on(today: date, days_ago: int) -> date:
 	"""The working day `days_ago` before today.
 
 	A past Sunday moves forward to Monday when that is not after today. Any other past weekend day
-	moves back to Thursday or Friday, chosen from the date, so documents do not pile up on Fridays.
-	A future weekend day moves forward to Monday."""
+	moves back to Thursday or Friday, chosen from its distance from today, so documents do not pile
+	up on Fridays. A future weekend day moves forward to Monday."""
 	day = today - timedelta(days=days_ago)
 	if day.weekday() < 5:
 		return day
 	monday = day + timedelta(days=7 - day.weekday())
 	if day > today or (day.weekday() == 6 and monday <= today):
 		return monday
-	return weekday_before(day)
+	return weekday_before(day, today)
 
 
 def next_workday(day: date) -> date:
@@ -70,12 +70,24 @@ def next_workday(day: date) -> date:
 	return day
 
 
-def weekday_before(day: date) -> date:
-	"""`day`, or for a weekend day the Thursday or Friday before it, chosen from the date."""
+# The seed day the demo figures were first taken from. Choices made by hashing a date hash the
+# matching date in this seed's history instead, so the plan depends on the seed's weekday only, and
+# a seed on 10 December 2026 comes out as it always did.
+REFERENCE_DAY = date(2026, 12, 10)
+
+
+def history_day(day: date, today: date) -> str:
+	"""`day` as the date the same distance before the reference seed day, for hashing."""
+	return (day + (REFERENCE_DAY - today)).isoformat()
+
+
+def weekday_before(day: date, today: date) -> date:
+	"""`day`, or for a weekend day the Thursday or Friday before it, chosen from its distance from
+	`today`."""
 	if day.weekday() < 5:
 		return day
 	friday = day - timedelta(days=day.weekday() - 4)
-	return friday - DAY if stable_hash(day.isoformat()) % 2 else friday
+	return friday - DAY if stable_hash(history_day(day, today)) % 2 else friday
 
 
 def workdays_before(day: date, count: int) -> date:
@@ -831,14 +843,20 @@ class Planner:
 				continue
 			floor, top = stock_levels(code)
 			stock = opening.get((code, item.warehouse), 0.0)
+			# The buyer looks at each day's issues together: moving weekend dates onto working days
+			# puts different documents on the same day for different seed weekdays, and their order
+			# within the day must not change what is bought.
+			days: dict[date, list[float]] = defaultdict(list)
 			for move in sorted(moves, key=lambda move: move.order):
-				after = stock + move.qty
-				if move.qty < 0 and after < floor:
+				days[move.day].append(move.qty)
+			for day, qtys in days.items():
+				after = stock + sum(qtys)
+				if min(qtys) < 0 and after < floor:
 					lot = lot_size(code)
 					qty = math.ceil((top - after) / lot) * lot
-					receive = self.receipt_day(move.day, item.lead_time_days)
+					receive = self.receipt_day(day, item.lead_time_days)
 					# Buyers order up to three working days before the lead time strictly needs.
-					spare = stable_hash(f"{MAIN_SUPPLIER[code]}/{receive.isoformat()}") % 4
+					spare = stable_hash(f"{MAIN_SUPPLIER[code]}/{history_day(receive, self.today)}") % 4
 					lead = math.ceil(item.lead_time_days * 5 / 7) + spare
 					ordered = max(workdays_before(receive, lead), next_workday(self.start))
 					receipts[(MAIN_SUPPLIER[code], ordered, receive)].append((code, qty))
