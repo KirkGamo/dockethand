@@ -174,11 +174,11 @@ Limits worth knowing before a demo:
 ## Repository layout
 
 ```
-dockethand/                 the Frappe app
+dockethand/              the Frappe app
   agent/                 agent loop, model clients, tool registry, prompt (no Frappe imports)
   tools/                 read, domain and write tools that use the Frappe ORM
   mcp/                   the MCP endpoint that serves the read tools
-  dockethand/doctype/       Dockethand's eight doctypes
+  dockethand/doctype/    Dockethand's eight doctypes
   demo/                  the seed: steps, data tables, snapshot and reset, and the D365 samples
   checks/security.py     permission and write-path checks run against the seeded site
   public/                the panel (Vue, plain JS modules, SCSS) and the Tasman Ridge marks
