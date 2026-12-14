@@ -15,7 +15,7 @@ from dockethand.agent.replay import switch
 
 SITE = "demo.test"
 # Modules that import the stand-in `frappe`, imported afresh for each test.
-STUBBED = ("dockethand.commands", "dockethand.settings", "dockethand.clients")
+STUBBED = ("dockethand.commands", "dockethand.settings", "dockethand.clients", "dockethand.boot")
 
 
 class Site:
@@ -27,6 +27,8 @@ class Site:
 		self.writes: list[tuple[str, Any]] = []
 		self.saved = False
 		self.echoed: list[str] = []
+		# Whether the demo seed's home workspace exists (dockethand.boot.is_demo_site).
+		self.demo = True
 
 	def update_site_config(self, key: str, value: Any) -> None:
 		self.writes.append((key, value))
@@ -45,7 +47,10 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
 	fake.init = lambda site: None
 	fake.connect = lambda: None
 	fake.destroy = lambda: None
-	fake.db = SimpleNamespace(get_single_value=lambda doctype, field: state.provider)
+	fake.db = SimpleNamespace(
+		get_single_value=lambda doctype, field: state.provider,
+		exists=lambda doctype, name=None: name if state.demo and doctype == "Workspace" else None,
+	)
 	fake.utils = SimpleNamespace(cint=lambda value: int(value or 0), flt=lambda value: float(value or 0))
 	fake._dict = dict
 	fake.logger = lambda *args, **kwargs: logging.getLogger("dockethand-test")
@@ -188,3 +193,15 @@ def test_the_worker_builds_what_was_accepted_whatever_it_reads_now(site: Site) -
 	off = settings.load_config()
 	# Accepted for replay a moment before it went off: still the replay script.
 	assert not isinstance(clients.build_client("scripted", "replay", off), clients.UnavailableClient)
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_the_replay_fallback_suggests_only_the_demo_sites_prompts(site: Site, demo: bool) -> None:
+	clients = importlib.import_module("dockethand.clients")
+	prompts = importlib.import_module("dockethand.starter_prompts")
+	site.demo = demo
+	client = clients.replay_client()
+	replay = getattr(client, "inner", client)
+	everything = prompts.role_prompts(["Purchase User"], demo=True, can_answer=lambda needs: True)
+	# The script answers only the demo's questions, so a plain site is offered none of them.
+	assert replay.suggestions == (tuple(everything) if demo else ())

@@ -101,6 +101,7 @@ def replay_client() -> LLMClient:
 	operator can follow; nothing in the panel says the answer was replayed."""
 	from frappe.config import get_site_config
 
+	from dockethand.boot import is_demo_site
 	from dockethand.starter_prompts import role_prompts
 
 	script = ReplayScript.from_data(json.loads(REPLAY_SCRIPT.read_text(encoding="utf-8")))
@@ -113,7 +114,13 @@ def replay_client() -> LLMClient:
 	def log(asked: str, key: str | None) -> None:
 		logger.info(f"replay: {key or 'fallback'} for {frappe.session.user}: {asked[:120]!r}")
 
-	client = ReplayClient(script, on_play=log, suggestions=tuple(role_prompts(frappe.get_roles())))
+	# The script answers only the demo's questions, so off the demo site the fallback suggests none.
+	suggestions = (
+		tuple(role_prompts(frappe.get_roles(), demo=True, can_answer=lambda needs: True))
+		if is_demo_site()
+		else ()
+	)
+	client = ReplayClient(script, on_play=log, suggestions=suggestions)
 	return PacedClient(client, pause_ms / 1000) if pause_ms > 0 else client
 
 

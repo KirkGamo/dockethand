@@ -7,7 +7,13 @@ from frappe import _
 from frappe.utils import add_months, today
 
 from dockethand.agent.tooling import MAX_ROWS, ToolContext, ToolError, ToolResult, Trace
-from dockethand.tools.base import expected_failures, find_record, readable_doctypes, resolve_report
+from dockethand.tools.base import (
+	config,
+	expected_failures,
+	find_record,
+	readable_doctypes,
+	resolve_report,
+)
 from dockethand.tools.inputs import RunReportInput
 from dockethand.tools.report_filters import (
 	DATE_PATTERN,
@@ -126,6 +132,20 @@ def _runnable(report: str) -> None:
 			f"{', '.join(sorted(REPORT_FILTERS))}.",
 			summary=_("Could not run {0}: not supported").format(_(report)),
 		)
+
+
+def can_run(report: str) -> bool:
+	"""Whether run_report would run `report` for the user, without raising: the checks of `_runnable`
+	and the allowlist, then Frappe's own two (`query_report.get_report_doc` and `_run`): the report's
+	roles, and report permission on its record type."""
+	if report not in config().allowed_reports:
+		return False
+	try:
+		_runnable(report)
+	except ToolError:
+		return False
+	doc = frappe.get_doc("Report", report)
+	return bool(doc.is_permitted()) and bool(frappe.has_permission(doc.ref_doctype, "report"))
 
 
 def run_report(tool_input: RunReportInput, ctx: ToolContext) -> ToolResult:

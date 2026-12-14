@@ -40,11 +40,21 @@ def show_demo_home_as_the_company(bootinfo: dict) -> None:
 	then replaces `frappe.boot.app_data` with Frappe's `workspace_payload`, which does not run
 	`extend_bootinfo`.
 	"""
-	from dockethand.demo.steps.site import MARK, WORKSPACE
-
-	if not frappe.db.exists("Workspace", WORKSPACE):
+	if not is_demo_site():
 		return
+	from dockethand.demo.steps.site import MARK
+
 	for app in bootinfo.get("app_data") or []:
 		if app.get("app_name") == APP:
 			app["app_logo_url"] = MARK
 			app["app_title"] = HOME_TITLE
+
+
+def is_demo_site() -> bool:
+	"""Whether the demo seed has set this site up, judged by its home workspace. Everything that
+	differs on the demo site (the home tile, the starter prompts) asks this, so the two cannot
+	disagree. The site config key `dockethand_demo_site` is not used: it marks the site the demo stack
+	created, which only has the demo data once the seed has run, and it guards the reset."""
+	from dockethand.demo.steps.site import WORKSPACE
+
+	return bool(frappe.db.exists("Workspace", WORKSPACE))
