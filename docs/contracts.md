@@ -463,6 +463,8 @@ Whitelisted methods in `dockethand/api.py`, called as `/api/method/dockethand.ap
 
 `page` is a `PageContext` as JSON. The argument `action` is an action id; the returned `action` is the object in 4.1.
 
+`get_starter_prompts` returns the prompts for the record type open on the page (a form of Item, Project, Sales Invoice, Work Order or Batch), then three for the user's job, chosen by the first of their ERPNext roles that `dockethand/starter_prompts.py` lists. On the demo site (`dockethand.boot.is_demo_site`: the seed's home workspace exists) they are the demo's own prompts, which name its items, customers and suppliers and are the ones replay answers. On any other site they are generic questions that name no record, such as "What do we need to reorder?" or "Who owes us money more than 30 days overdue?", and a Batch is called a batch, not a heat. Replay's fallback suggests from the same list.
+
 ### 5.1 Rules
 
 **Responses.** Every method returns `{ "ok": true, … }` on success. An expected rejection returns HTTP 200 with `{ "ok": false, "error": { "code": "…", "message": "…" } }`, where `message` is ready to show. Anything unexpected uses Frappe's normal error response.
