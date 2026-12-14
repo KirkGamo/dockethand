@@ -2,7 +2,7 @@
 
 The Compose stack runs ERPNext v16.63.0 with the `dockethand` app baked into a local image (`dockethand-erpnext:dev`). It creates one site, `dockethand.localhost`, with ERPNext and Dockethand installed, and serves it at http://dockethand.localhost:8080. Browsers resolve `*.localhost` to your own machine, so no hosts entry is needed.
 
-Use that address, not `localhost:8080`: Desk loads at both, but live updates only connect when the address matches the site name.
+Use that address, not `localhost:8080`: Desk loads at both, but live updates only connect when the address matches the site name. The stack can also serve a second site beside the demo site; see [A second site](#a-second-site).
 
 Run every command below from the repository root in PowerShell. Compose reads `docker/.env` if it exists.
 
@@ -192,11 +192,52 @@ To run the migration again by hand:
 docker compose -f docker/compose.yaml exec backend bench --site dockethand.localhost migrate
 ```
 
+## A second site
+
+The stack can serve more than one site. The `frontend` service sends each request to the site its host name names: every site on the bench answers at `http://<site name>:8080`, and any other host name, including `localhost` and `127.0.0.1`, gets the demo site, as it always has. The list of sites is read when `frontend` starts and again every five seconds, so a site added or removed is reachable, or gone, within five seconds without a restart. A browser keeps a separate sign-in for each site, and a session from one site is not accepted by another.
+
+The usual second site is `plain.localhost`: ERPNext and Dockethand installed, no demo data, for checking that the app works on an ordinary site.
+
+### Adding it
+
+```powershell
+docker compose -f docker/compose.yaml run --rm extra-site add
+```
+
+This takes about two and a half minutes. It runs `bench new-site plain.localhost` with both apps and without `--set-default`, so the demo site stays the bench's default, using `ADMIN_PASSWORD` and `DB_ROOT_PASSWORD` from `docker/.env` (the plain site's Administrator gets the same password as the demo site's); neither is printed. It then sets two keys in the new site's config:
+
+- `mute_emails` 1, because the stack has no mail server and nothing on a test site should be sent;
+- `host_name` `http://plain.localhost:8080`, so links in emails and PDFs, and the origin check on Dockethand's MCP endpoint, use the address the site is served at.
+
+It is not marked as the demo site, so `dockethand-reset` refuses it. `extra-site` refuses to touch the demo site, by its name or by that mark, and refuses to add a site that already exists. For another name, pass it with `-e EXTRA_SITE=other.localhost`; only `dockethand.localhost` and `plain.localhost` resolve inside the stack, which matters only for report PDFs (see [PDFs](#pdfs)).
+
+### Using it
+
+Open http://plain.localhost:8080 and sign in as `Administrator`. ERPNext's setup wizard comes first, as on any new site. Live updates work at that address, as they do for the demo site at its own.
+
+Bench commands take the site's name:
+
+```powershell
+docker compose -f docker/compose.yaml exec backend bench --site plain.localhost list-apps
+```
+
+Dockethand on the plain site uses the provider in its own Dockethand Settings (Gemini by default, with the same key and quota as the demo site). To ask questions without a model call, switch replay on for that site only (`bench --site plain.localhost dockethand-replay on`; it answers only the demo prompts) or set the provider to `scripted`.
+
+Every `up` migrates the other sites after the demo site, so a rebuild reaches the plain site too. A failed migration there is reported in `docker compose -f docker/compose.yaml logs create-site` and does not stop the stack.
+
+### Removing it
+
+```powershell
+docker compose -f docker/compose.yaml run --rm extra-site remove
+```
+
+This drops the site's database and folder without a backup. The demo site is not affected.
+
 ## PDFs
 
 Print and "Download PDF" work out of the box. The site's PDF engine is Chrome (Print Settings, and ERPNext's own quotation and purchase order formats pin themselves to it). Frappe drives a headless Chrome shell it expects at `/home/frappe/frappe-bench/chromium` and, if none is there, tries to download one while the user waits, which fails without a fast connection. The image therefore fetches it at build time with `bench setup-chrome`, at the version Frappe pins (Chrome for Testing 133.0.6943.35 on Frappe 16.65), and installs the one library the shell needs that the base image lacks (`libatk-bridge2.0-0t64`). That adds about 255 MB to the image and is a cached layer, so code changes do not download it again.
 
-Chrome reads the letter head image, styles and fonts from disk, so it needs no network. The older wkhtmltopdf engine, which report PDFs still use, fetches them from the site address, `http://dockethand.localhost:8080`; the `frontend` service carries that name as a network alias, so it resolves inside the stack.
+Chrome reads the letter head image, styles and fonts from disk, so it needs no network. The older wkhtmltopdf engine, which report PDFs still use, fetches them from the site address, `http://dockethand.localhost:8080`; the `frontend` service carries that name, and `plain.localhost`, as network aliases, so they resolve inside the stack.
 
 A quotation or purchase order renders in about 1.5 seconds (the first after a start about 3.5 seconds, while Chrome starts). To check, open any submitted purchase order and use **Print**, then **Download PDF**, or call `/api/method/frappe.utils.print_format.download_pdf?doctype=Purchase%20Order&name=<name>` while signed in.
 
