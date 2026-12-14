@@ -93,7 +93,6 @@ _DEMO_BY_ROLE: RoleTable = (
 # Any other site. Each prompt names the tool that answers it and what that tool requires.
 
 PROJECT = Needs(("Project",))  # get_project_health, or list_records on Project
-TASK = Needs(("Task",))  # list_records on Task
 SALES_INVOICE = Needs(("Sales Invoice",))  # get_overdue_receivables, or list_records
 PAYABLE = Needs(reports=("Accounts Payable",))  # run_report
 PURCHASE_ORDER = Needs(("Purchase Order",))  # get_purchase_orders_due
