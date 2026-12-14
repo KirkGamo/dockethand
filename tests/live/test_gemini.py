@@ -11,11 +11,11 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from foreman.agent.llm import Message, TextBlock
-from foreman.agent.loop import Limits, run_turn
-from foreman.agent.openai_client import GEMINI, OpenAICompatibleClient
-from foreman.agent.prompts import build_system_prompt
-from foreman.agent.tooling import ToolContext, ToolKind, ToolRegistry, ToolResult, ToolSpec, UserContext
+from dockethand.agent.llm import Message, TextBlock
+from dockethand.agent.loop import Limits, run_turn
+from dockethand.agent.openai_client import GEMINI, OpenAICompatibleClient
+from dockethand.agent.prompts import build_system_prompt
+from dockethand.agent.tooling import ToolContext, ToolKind, ToolRegistry, ToolResult, ToolSpec, UserContext
 from tests.fakes.store import FakeClock, MemoryStore
 
 MODEL = "gemini-3.5-flash-lite"

@@ -2,8 +2,8 @@
 
 import pytest
 
-from foreman.demo.data import items as item_data
-from foreman.tools import domain
+from dockethand.demo.data import items as item_data
+from dockethand.tools import domain
 
 YARD, STORE, SITE = "Raw Steel Yard - TRS", "Consumables Store - TRS", "Harbour Site Store - TRS"
 

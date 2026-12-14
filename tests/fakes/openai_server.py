@@ -6,9 +6,9 @@ from typing import Any
 
 import httpx
 
-from foreman.agent.llm import AssistantTurn, Message, ScriptedRequest, ScriptedTurn
-from foreman.agent.openai_client import OpenAICompatibleClient
-from foreman.agent.tooling import ToolSchema
+from dockethand.agent.llm import AssistantTurn, Message, ScriptedRequest, ScriptedTurn
+from dockethand.agent.openai_client import OpenAICompatibleClient
+from dockethand.agent.tooling import ToolSchema
 
 MODEL = "gemini-3.5-flash-lite"
 KEY = "test-key-5f1c9e"

@@ -1,12 +1,12 @@
-"""The cost estimate stored on each turn and the figures the usage dashboard shows (foreman/cost.py)."""
+"""The cost estimate stored on each turn and the figures the usage dashboard shows (dockethand/cost.py)."""
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
-from foreman import cost
-from foreman.agent.llm import Usage
+from dockethand import cost
+from dockethand.agent.llm import Usage
 
 # Claude Opus 5.5 list prices in US dollars per million tokens, as quoted in docs/architecture.md.
 OPUS = cost.Prices(

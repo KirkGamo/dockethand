@@ -115,7 +115,7 @@ PROMPTS = [
 		["access"],
 		refuse=["$185,795", "Coastal Developments"],
 	),
-	# Optional: the recalled heat (foreman.demo.data.heats). Its figures are the same on any seed day.
+	# Optional: the recalled heat (dockethand.demo.data.heats). Its figures are the same on any seed day.
 	Prompt(
 		9,
 		SUPERVISOR,
@@ -170,7 +170,7 @@ class Site:
 def wait_for_turn(site: Site, session: str, turn: str) -> tuple[dict, dict]:
 	deadline = time.monotonic() + TURN_SECONDS
 	while time.monotonic() < deadline:
-		state = site.method("GET", "foreman.api.get_session", session=session)
+		state = site.method("GET", "dockethand.api.get_session", session=session)
 		row = next((t for t in state.get("turns", []) if t["turn"] == turn), None)
 		if row and row["status"] != "running":
 			return row, state
@@ -182,7 +182,7 @@ def model_calls(director: Site, turn: str) -> int:
 	found = director.method(
 		"GET",
 		"frappe.client.get_count",
-		doctype="Foreman Chat Message",
+		doctype="Dockethand Chat Message",
 		filters=json.dumps({"turn": turn, "role": "assistant"}),
 	)
 	return int(found or 0)
@@ -235,7 +235,7 @@ def run(base: str, host: str, password: str, only: set[int]) -> tuple[list[dict]
 		started = time.monotonic()
 		sent = site.method(
 			"POST",
-			"foreman.api.send_message",
+			"dockethand.api.send_message",
 			client_ref=uuid.uuid4().hex,
 			text=prompt.text,
 			**({"session": session} if session else {}),
@@ -267,7 +267,7 @@ def run(base: str, host: str, password: str, only: set[int]) -> tuple[list[dict]
 				continue
 			done = site.method(
 				"POST",
-				"foreman.api.confirm_action",
+				"dockethand.api.confirm_action",
 				action=action["id"],
 				payload_hash=action.get("payload_hash"),
 			)
@@ -286,7 +286,7 @@ def run(base: str, host: str, password: str, only: set[int]) -> tuple[list[dict]
 				if action.get("kind") == "update"
 				else (site, action["id"])
 			)
-			gone = owner.method("POST", "foreman.api.discard_draft", action=created)
+			gone = owner.method("POST", "dockethand.api.discard_draft", action=created)
 			signed.append(
 				f"{action.get('title')}: signed off as {name or 'nothing'}"
 				f"{', draft discarded' if gone.get('ok') else ', draft NOT discarded: ' + str(gone)}"
@@ -314,7 +314,7 @@ def run(base: str, host: str, password: str, only: set[int]) -> tuple[list[dict]
 			raise Daily(row["error"].get("message"))
 	# A kept draft no later prompt changed: discard it too, so no drafts are left behind.
 	for owner, created in kept.values():
-		owner.method("POST", "foreman.api.discard_draft", action=created)
+		owner.method("POST", "dockethand.api.discard_draft", action=created)
 	return results, total
 
 
@@ -345,7 +345,7 @@ def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--out", required=True, help="Where to write the Markdown transcript.")
 	parser.add_argument("--base", default="http://frontend:8080", help="Where to send requests.")
-	parser.add_argument("--host", default="foreman.localhost:8080", help="The site's host name.")
+	parser.add_argument("--host", default="dockethand.localhost:8080", help="The site's host name.")
 	parser.add_argument("--mode", default="live", help="A label for the transcript, such as live or replay.")
 	parser.add_argument("--only", default="", help="Comma-separated prompt numbers to run, such as 5,6.")
 	args = parser.parse_args()

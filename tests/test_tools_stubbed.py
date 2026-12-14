@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from foreman.agent.tooling import ToolError
-from foreman.tools.report_filters import (
+from dockethand.agent.tooling import ToolError
+from dockethand.tools.report_filters import (
 	REPORT_FILTERS,
 	FilterError,
 	accepted_text,
@@ -21,11 +21,11 @@ from foreman.tools.report_filters import (
 )
 
 MODULES = (
-	"foreman.tools.base",
-	"foreman.tools.records",
-	"foreman.tools.reports",
-	"foreman.tools.stock",
-	"foreman.settings",
+	"dockethand.tools.base",
+	"dockethand.tools.records",
+	"dockethand.tools.reports",
+	"dockethand.tools.stock",
+	"dockethand.settings",
 )
 
 
@@ -88,7 +88,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 
 
 def test_a_fieldname_or_its_label_in_any_case_resolves(stub: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	assert base.resolve_field("Item", "item_name", READABLE) == "item_name"
 	assert base.resolve_field("Item", "ITEM GROUP", READABLE) == "item_group"
 	assert base.resolve_field("Item", "Item Names", READABLE) == "item_name"
@@ -96,7 +96,7 @@ def test_a_fieldname_or_its_label_in_any_case_resolves(stub: types.ModuleType) -
 
 
 def test_a_restricted_field_says_so_rather_than_unknown(stub: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	with pytest.raises(ToolError, match="restricted for this user") as refused:
 		base.resolve_field("Item", "restrict_to_companies", READABLE)
 	assert refused.value.refusal == base.PERMISSION
@@ -106,13 +106,13 @@ def test_a_restricted_field_says_so_rather_than_unknown(stub: types.ModuleType) 
 	"name", ["item.name", "tabItem.item_name", "`item_name`", "item_name`", "count(name)", "sum(qty)", "*"]
 )
 def test_names_that_are_not_plain_fields_are_refused(stub: types.ModuleType, name: str) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	with pytest.raises(ToolError, match="has no field"):
 		base.resolve_field("Item", name, READABLE)
 
 
 def test_the_unknown_field_error_lists_list_and_filter_fields_first(stub: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	with pytest.raises(ToolError) as caught:
 		base.resolve_field("Item", "nonsense", READABLE)
 	listed = caught.value.message.split("Valid fields: ")[1]
@@ -123,14 +123,14 @@ def test_the_unknown_field_error_lists_list_and_filter_fields_first(stub: types.
 
 
 def test_a_select_value_is_matched_in_any_case(stub: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	status = READABLE["status"]
 	assert base.select_value("Sales Order", status, "to deliver and bill") == "To Deliver and Bill"
 	assert base.select_value("Sales Order", status, ["open", "Completed"]) == ["Open", "Completed"]
 
 
 def test_an_unknown_select_value_lists_the_options(stub: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	with pytest.raises(ToolError) as caught:
 		base.select_value("Sales Order", READABLE["status"], "Overdue")
 	assert "Use one of: Open, To Deliver and Bill, Completed" in caught.value.message
@@ -140,7 +140,7 @@ def test_an_unknown_select_value_lists_the_options(stub: types.ModuleType) -> No
 
 
 def test_filters_become_get_list_conditions(stub: types.ModuleType) -> None:
-	records = importlib.import_module("foreman.tools.records")
+	records = importlib.import_module("dockethand.tools.records")
 	assert records._filter("status", "=", "Open") == (["status", "=", "Open"], "Open")
 	assert records._filter("status", "is set", None) == (["status", "is", "set"], None)
 	assert records._filter("status", "is not set", None) == (["status", "is", "not set"], None)
@@ -149,7 +149,7 @@ def test_filters_become_get_list_conditions(stub: types.ModuleType) -> None:
 
 
 def test_a_list_with_a_single_value_operator_is_refused(stub: types.ModuleType) -> None:
-	records = importlib.import_module("foreman.tools.records")
+	records = importlib.import_module("dockethand.tools.records")
 	with pytest.raises(ToolError, match="Use 'in'"):
 		records._filter("status", "=", ["Open", "Completed"])
 
@@ -159,7 +159,7 @@ def test_a_list_with_a_single_value_operator_is_refused(stub: types.ModuleType) 
 
 @pytest.fixture
 def reports(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
-	module = importlib.import_module("foreman.tools.reports")
+	module = importlib.import_module("dockethand.tools.reports")
 	monkeypatch.setattr(module, "_link", lambda doctype, value: f"{value} - TRS")
 	return module
 
@@ -211,7 +211,7 @@ def test_a_missing_required_filter_is_named(reports: types.ModuleType) -> None:
 
 @pytest.fixture
 def runnable(reports: types.ModuleType, stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch):
-	stub.local.foreman_config = SimpleNamespace(allowed_reports={"Stock Balance"}, allowed_doctypes=set())
+	stub.local.dockethand_config = SimpleNamespace(allowed_reports={"Stock Balance"}, allowed_doctypes=set())
 	stub.db = SimpleNamespace(
 		get_value=lambda *args, **kwargs: SimpleNamespace(
 			is_standard="Yes", report_type="Script Report", disabled=0
@@ -260,7 +260,7 @@ def test_an_unlisted_report_still_checks_dates(reports: types.ModuleType) -> Non
 
 
 def test_every_default_report_has_declared_filters() -> None:
-	from foreman.defaults import DEFAULT_REPORTS
+	from dockethand.defaults import DEFAULT_REPORTS
 
 	assert set(DEFAULT_REPORTS) == set(REPORT_FILTERS)
 	for specs in REPORT_FILTERS.values():
@@ -316,7 +316,7 @@ def test_no_total_row_gives_none() -> None:
 
 @pytest.fixture
 def allowlist(stub: types.ModuleType) -> types.ModuleType:
-	stub.local.foreman_config = SimpleNamespace(
+	stub.local.dockethand_config = SimpleNamespace(
 		allowed_doctypes={"Project": None, "Task": None, "Sales Invoice": None}, allowed_reports=set()
 	)
 	stub.readable = {"Project", "Sales Invoice"}
@@ -325,7 +325,7 @@ def allowlist(stub: types.ModuleType) -> types.ModuleType:
 
 
 def test_a_core_record_type_the_user_cannot_read_refuses_the_call(allowlist: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	base.require("Project")
 	allowlist.readable = {"Project"}
 	with pytest.raises(ToolError, match="does not have permission to read Sales Invoice") as raised:
@@ -334,14 +334,14 @@ def test_a_core_record_type_the_user_cannot_read_refuses_the_call(allowlist: typ
 
 
 def test_a_core_record_type_off_the_allowlist_refuses_the_call(allowlist: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
-	with pytest.raises(ToolError, match="not a record type Foreman can read") as raised:
+	base = importlib.import_module("dockethand.tools.base")
+	with pytest.raises(ToolError, match="not a record type Dockethand can read") as raised:
 		base.require("Purchase Order")
 	assert raised.value.refusal == "allowlist"
 
 
 def test_a_supplementary_record_type_is_left_out_when_unreadable(allowlist: types.ModuleType) -> None:
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	assert base.unreadable("Project") is None
 	assert base.unreadable("Task") == base.NO_PERMISSION
 	assert base.unreadable("Purchase Order") == base.NOT_ALLOWED
@@ -351,7 +351,7 @@ def test_a_supplementary_record_type_is_left_out_when_unreadable(allowlist: type
 	assert not left_out.readable("Purchase Order", "open purchase orders")
 	assert left_out.note() == (
 		"Left out: overdue tasks, because you don't have permission to read Task in ERPNext; open "
-		"purchase orders, because Foreman's settings don't let it read Purchase Order."
+		"purchase orders, because Dockethand's settings don't let it read Purchase Order."
 	)
 	assert base.LeftOut().note() is None
 
@@ -360,13 +360,13 @@ def test_today_is_the_site_date_not_utc(stub: types.ModuleType) -> None:
 	from datetime import UTC, datetime
 
 	stub.utils.get_system_timezone = lambda: "Pacific/Auckland"
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	# 11:30 UTC on 9 December is 00:30 on 10 December in Auckland.
 	assert base.site_today(datetime(2026, 12, 9, 11, 30, tzinfo=UTC)).isoformat() == "2026-12-10"
 
 
 def test_stock_levels_show_quantities_with_their_short_unit(stub: types.ModuleType) -> None:
-	stock = importlib.import_module("foreman.tools.stock")
+	stock = importlib.import_module("dockethand.tools.stock")
 	rows = [
 		{"warehouse": "Raw Steel Yard - TRS", "actual_qty": 56.4, "projected_qty": 56.4},
 		{"warehouse": "Fabrication WIP - TRS", "actual_qty": 0, "ordered_qty": 24, "projected_qty": 24},

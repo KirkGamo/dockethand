@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from foreman import hooks
-from foreman.agent import anthropic_client, openai_client
-from foreman.agent.llm import Message, TextBlock, ToolCallBlock, ToolResultBlock
-from foreman.agent.loop import FAILURE_CODES
-from foreman.codec import apply_event, decode_message, dumps, encode_message, new_snapshot
-from foreman.defaults import (
+from dockethand import hooks
+from dockethand.agent import anthropic_client, openai_client
+from dockethand.agent.llm import Message, TextBlock, ToolCallBlock, ToolResultBlock
+from dockethand.agent.loop import FAILURE_CODES
+from dockethand.codec import apply_event, decode_message, dumps, encode_message, new_snapshot
+from dockethand.defaults import (
 	DEFAULT_DOCTYPES,
 	DEFAULT_MODELS,
 	DEFAULT_REPORTS,
@@ -19,10 +19,10 @@ from foreman.defaults import (
 	PROVIDERS,
 	resolve_model,
 )
-from foreman.failures import failure_message
-from foreman.starter_prompts import page_prompts, role_prompts, select_prompts
+from dockethand.failures import failure_message
+from dockethand.starter_prompts import page_prompts, role_prompts, select_prompts
 
-PACKAGE = Path(__file__).resolve().parent.parent / "foreman"
+PACKAGE = Path(__file__).resolve().parent.parent / "dockethand"
 
 
 # Failure messages
@@ -42,8 +42,8 @@ def test_unknown_code_reads_as_an_unexpected_error() -> None:
 	assert failure_message(None) == failure_message("internal")
 
 
-def test_not_configured_points_at_foreman_settings() -> None:
-	assert "Foreman Settings" in failure_message("not_configured")
+def test_not_configured_points_at_dockethand_settings() -> None:
+	assert "Dockethand Settings" in failure_message("not_configured")
 
 
 @pytest.mark.parametrize("retry_after", [None, 0.5, 30, 90])
@@ -74,7 +74,7 @@ def test_a_stopped_answer_says_it_will_not_be_remembered() -> None:
 # Starter prompts
 
 DEMO_ROLES = {
-	"director": ["System Manager", "Accounts Manager", "Projects Manager", "Foreman User"],
+	"director": ["System Manager", "Accounts Manager", "Projects Manager", "Dockethand User"],
 	"project_manager": ["Projects Manager", "Projects User", "Sales User", "Purchase User", "Stock User"],
 	"purchasing": [
 		"Purchase Manager",
@@ -83,7 +83,7 @@ DEMO_ROLES = {
 		"Stock User",
 		"Item Manager",
 	],
-	"supervisor": ["Manufacturing User", "Stock User", "Foreman User"],
+	"supervisor": ["Manufacturing User", "Stock User", "Dockethand User"],
 }
 
 
@@ -101,7 +101,7 @@ def test_each_demo_user_gets_three_prompts_for_their_job() -> None:
 
 
 def test_a_user_with_no_known_role_still_gets_prompts() -> None:
-	assert len(role_prompts(["Foreman User"])) == 3
+	assert len(role_prompts(["Dockethand User"])) == 3
 
 
 @pytest.mark.parametrize("doctype", ["Batch", "Item", "Project", "Sales Invoice", "Work Order"])
@@ -214,7 +214,9 @@ def test_default_allowlists_are_unique_and_never_hold_mail() -> None:
 
 def test_settings_offers_the_four_providers_with_gemini_by_default() -> None:
 	settings = json.loads(
-		(PACKAGE / "foreman" / "doctype" / "foreman_settings" / "foreman_settings.json").read_text("utf-8")
+		(PACKAGE / "dockethand" / "doctype" / "dockethand_settings" / "dockethand_settings.json").read_text(
+			"utf-8"
+		)
 	)
 	fields = {field["fieldname"]: field for field in settings["fields"]}
 	assert fields["provider"]["options"].split("\n") == list(PROVIDERS)
@@ -225,25 +227,25 @@ def test_settings_offers_the_four_providers_with_gemini_by_default() -> None:
 
 
 def test_permission_hooks_cover_the_owned_doctypes() -> None:
-	owned = {"Foreman Chat Session", "Foreman Chat Turn", "Foreman Action", "Foreman Tool Log"}
+	owned = {"Dockethand Chat Session", "Dockethand Chat Turn", "Dockethand Action", "Dockethand Tool Log"}
 	assert set(hooks.has_permission) == owned
 	assert set(hooks.permission_query_conditions) == owned
-	assert hooks.after_migrate == "foreman.settings.ensure_defaults"
+	assert hooks.after_migrate == "dockethand.settings.ensure_defaults"
 	assert hooks.after_install[0] == hooks.after_migrate
 
 
 @pytest.mark.parametrize(
 	"name",
 	[
-		"foreman_chat_session",
-		"foreman_chat_turn",
-		"foreman_chat_message",
-		"foreman_action",
-		"foreman_tool_log",
+		"dockethand_chat_session",
+		"dockethand_chat_turn",
+		"dockethand_chat_message",
+		"dockethand_action",
+		"dockethand_tool_log",
 	],
 )
 def test_log_doctypes_grant_no_writes_and_hold_model_text_unsanitised(name: str) -> None:
-	doctype = json.loads((PACKAGE / "foreman" / "doctype" / name / f"{name}.json").read_text("utf-8"))
+	doctype = json.loads((PACKAGE / "dockethand" / "doctype" / name / f"{name}.json").read_text("utf-8"))
 	assert doctype["in_create"] == 1
 	assert doctype["track_changes"] == 0
 	for permission in doctype["permissions"]:

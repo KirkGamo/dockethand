@@ -8,7 +8,7 @@ The turn loop, model clients, limits and retries are the riskiest code and the h
 
 ## Decision
 
-`foreman/agent/` imports nothing from `frappe`. It works against two protocols, `Store` and `LLMClient`, and a registry of plain handler callables. The Frappe side (`store.py`, `jobs.py`, `tools/`) implements them. A unit test scans the package and fails on any Frappe import, including lazy ones. The arithmetic of the domain tools lives in `tools/domain.py`, which also imports nothing from Frappe, although the test does not cover it.
+`dockethand/agent/` imports nothing from `frappe`. It works against two protocols, `Store` and `LLMClient`, and a registry of plain handler callables. The Frappe side (`store.py`, `jobs.py`, `tools/`) implements them. A unit test scans the package and fails on any Frappe import, including lazy ones. The arithmetic of the domain tools lives in `tools/domain.py`, which also imports nothing from Frappe, although the test does not cover it.
 
 ## Consequences
 

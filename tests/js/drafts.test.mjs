@@ -4,7 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { carry_draft, get_draft, set_draft } from "../../foreman/public/js/foreman/drafts.js";
+import {
+	carry_draft,
+	get_draft,
+	set_draft,
+} from "../../dockethand/public/js/dockethand/drafts.js";
 
 const A = "ses_0123456789abcdef";
 const B = "ses_fedcba9876543210";

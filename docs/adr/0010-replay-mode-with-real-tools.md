@@ -8,13 +8,13 @@ The demo runs on a free model tier with a daily cap, over a network I do not con
 
 ## Decision
 
-Replay mode scripts only the model's side. `foreman/demo/data/replay.json` holds, for each demo prompt, a few phrasings, the tool calls to make and the words around the results, with placeholders that quote the tool result. The tools run for real as the signed-in user, so permission refusals, figures and dockets are today's, and sign-off goes through the same path. Matching is loose on wording but strict on numbers and codes, needs each prompt's own words, and never matches a negation; anything else gets a fallback answer.
+Replay mode scripts only the model's side. `dockethand/demo/data/replay.json` holds, for each demo prompt, a few phrasings, the tool calls to make and the words around the results, with placeholders that quote the tool result. The tools run for real as the signed-in user, so permission refusals, figures and dockets are today's, and sign-off goes through the same path. Matching is loose on wording but strict on numbers and codes, needs each prompt's own words, and never matches a negation; anything else gets a fallback answer.
 
-The switch lives in site config (`foreman_replay`, set by `bench foreman-replay on|off|status`), not in Foreman Settings, so restoring the database snapshot never turns it on or off. While it is set, `load_config` returns provider `scripted` and model `replay`.
+The switch lives in site config (`dockethand_replay`, set by `bench dockethand-replay on|off|status`), not in Dockethand Settings, so restoring the database snapshot never turns it on or off. While it is set, `load_config` returns provider `scripted` and model `replay`.
 
 ## Consequences
 
 - The demo can run with no network and no quota, and still shows the supervisor being refused.
 - Only the scripted prompts get real answers; off-script questions get the fallback.
-- Nothing in the panel says an answer was replayed; the operator sees it in `foreman-replay status` and `logs/foreman.log`. When I use it in a demo, I say so.
+- Nothing in the panel says an answer was replayed; the operator sees it in `dockethand-replay status` and `logs/dockethand.log`. When I use it in a demo, I say so.
 - Switching ends an open conversation at its next message, so a new conversation is needed after switching. Making the switch take effect at once is open work (#39).

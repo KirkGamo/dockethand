@@ -1,5 +1,5 @@
-"""`bench foreman-replay` and replay in the settings, against a stand-in `frappe`: replay lives only in
-site config, so turning it on or off never touches Foreman Settings, and a reset cannot split it."""
+"""`bench dockethand-replay` and replay in the settings, against a stand-in `frappe`: replay lives only in
+site config, so turning it on or off never touches Dockethand Settings, and a reset cannot split it."""
 
 import importlib
 import logging
@@ -11,18 +11,18 @@ from typing import Any
 
 import pytest
 
-from foreman.agent.replay import switch
+from dockethand.agent.replay import switch
 
 SITE = "demo.test"
 # Modules that import the stand-in `frappe`, imported afresh for each test.
-STUBBED = ("foreman.commands", "foreman.settings", "foreman.clients")
+STUBBED = ("dockethand.commands", "dockethand.settings", "dockethand.clients")
 
 
 class Site:
-	"""The parts of a site the command and the settings read: its config and Foreman Settings."""
+	"""The parts of a site the command and the settings read: its config and Dockethand Settings."""
 
 	def __init__(self, provider: str = "gemini", replay: Any = None) -> None:
-		self.conf: dict[str, Any] = {} if replay is None else {"foreman_replay": replay}
+		self.conf: dict[str, Any] = {} if replay is None else {"dockethand_replay": replay}
 		self.provider = provider
 		self.writes: list[tuple[str, Any]] = []
 		self.saved = False
@@ -48,7 +48,7 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
 	fake.db = SimpleNamespace(get_single_value=lambda doctype, field: state.provider)
 	fake.utils = SimpleNamespace(cint=lambda value: int(value or 0), flt=lambda value: float(value or 0))
 	fake._dict = dict
-	fake.logger = lambda *args, **kwargs: logging.getLogger("foreman-test")
+	fake.logger = lambda *args, **kwargs: logging.getLogger("dockethand-test")
 	fake.session = SimpleNamespace(user="priya@example.com")
 	fake.get_roles = lambda user=None: ["Purchase User"]
 
@@ -101,19 +101,19 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
 
 
 def bench(site: Site, state: str) -> str:
-	command = importlib.import_module("foreman.commands").foreman_replay
+	command = importlib.import_module("dockethand.commands").dockethand_replay
 	command({}, state)
 	return site.echoed[-1]
 
 
 def test_on_sets_site_config_only(site: Site) -> None:
 	assert "Replay is on" in bench(site, "on")
-	assert site.writes == [("foreman_replay", 1)]
+	assert site.writes == [("dockethand_replay", 1)]
 	assert not site.saved
 
 
 def test_on_twice_changes_nothing(site: Site) -> None:
-	site.conf["foreman_replay"] = 1
+	site.conf["dockethand_replay"] = 1
 	assert "already on" in bench(site, "on")
 	assert site.writes == []
 
@@ -125,17 +125,17 @@ def test_off_when_never_on_is_a_no_op_with_a_message(site: Site) -> None:
 
 
 def test_off_removes_the_key_and_leaves_the_provider(site: Site) -> None:
-	site.conf["foreman_replay"] = 1
+	site.conf["dockethand_replay"] = 1
 	assert "Replay is off for demo.test. New conversations use the gemini provider" in bench(site, "off")
-	assert site.writes == [("foreman_replay", "None")]
+	assert site.writes == [("dockethand_replay", "None")]
 	assert site.provider == "gemini"
 	assert not site.saved
 
 
 def test_status_reports_the_site_config_and_the_settings_provider(site: Site) -> None:
 	off = bench(site, "status")
-	assert "Replay is off" in off and "not set" in off and "Foreman Settings provider: gemini" in off
-	site.conf["foreman_replay"] = 1
+	assert "Replay is off" in off and "not set" in off and "Dockethand Settings provider: gemini" in off
+	site.conf["dockethand_replay"] = 1
 	on = bench(site, "status")
 	assert "Replay is on" in on and "is set" in on and "use the demo script" in on
 	assert site.writes == []
@@ -143,17 +143,17 @@ def test_status_reports_the_site_config_and_the_settings_provider(site: Site) ->
 
 def test_status_flags_a_scripted_provider_left_in_the_settings(site: Site) -> None:
 	site.provider = "scripted"
-	assert "Warning: Foreman Settings names the scripted provider" in bench(site, "status")
+	assert "Warning: Dockethand Settings names the scripted provider" in bench(site, "status")
 	assert "Warning" not in switch("status", SITE, False, "gemini").message
 
 
 def test_replay_overrides_the_settings_without_changing_them(site: Site) -> None:
-	settings = importlib.import_module("foreman.settings")
+	settings = importlib.import_module("dockethand.settings")
 	assert (settings.load_config().provider, settings.load_config().model) == (
 		"gemini",
 		"gemini-3.5-flash-lite",
 	)
-	site.conf["foreman_replay"] = 1
+	site.conf["dockethand_replay"] = 1
 	config = settings.load_config()
 	assert (config.provider, config.model, config.settings_provider) == ("scripted", "replay", "gemini")
 	assert config.configured
@@ -161,13 +161,13 @@ def test_replay_overrides_the_settings_without_changing_them(site: Site) -> None
 
 
 def test_a_turn_accepted_on_either_side_of_the_switch_can_still_run(site: Site) -> None:
-	settings = importlib.import_module("foreman.settings")
-	site.conf["foreman_replay"] = 1
+	settings = importlib.import_module("dockethand.settings")
+	site.conf["dockethand_replay"] = 1
 	on = settings.load_config()
 	# A Gemini conversation accepted just before replay went on still has its key.
 	assert on.can_run("gemini", "gemini-3.5-flash-lite")
 	assert on.can_run("scripted", "replay")
-	del site.conf["foreman_replay"]
+	del site.conf["dockethand_replay"]
 	off = settings.load_config()
 	assert off.can_run("scripted", "replay")
 	assert not off.can_run("anthropic", "claude-opus-5-5")
@@ -176,15 +176,15 @@ def test_a_turn_accepted_on_either_side_of_the_switch_can_still_run(site: Site) 
 
 
 def test_the_worker_builds_what_was_accepted_whatever_it_reads_now(site: Site) -> None:
-	settings = importlib.import_module("foreman.settings")
-	clients = importlib.import_module("foreman.clients")
-	site.conf["foreman_replay"] = 1
+	settings = importlib.import_module("dockethand.settings")
+	clients = importlib.import_module("dockethand.clients")
+	site.conf["dockethand_replay"] = 1
 	on = settings.load_config()
 	# Accepted for Gemini a moment before the switch: still Gemini, never "not set up".
 	assert not isinstance(
 		clients.build_client("gemini", "gemini-3.5-flash-lite", on), clients.UnavailableClient
 	)
-	del site.conf["foreman_replay"]
+	del site.conf["dockethand_replay"]
 	off = settings.load_config()
 	# Accepted for replay a moment before it went off: still the replay script.
 	assert not isinstance(clients.build_client("scripted", "replay", off), clients.UnavailableClient)

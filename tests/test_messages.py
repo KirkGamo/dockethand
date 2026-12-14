@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from foreman.agent.messages import (
+from dockethand.agent.messages import (
 	EMPTY,
 	MAX_PAGE_VALUE_LENGTH,
 	MAX_TEXT_LENGTH,

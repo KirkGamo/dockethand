@@ -4,8 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import * as turns from "../../foreman/public/js/foreman/turns.js";
-import { make_client, MAX_RESYNC_ATTEMPTS } from "../../foreman/public/js/foreman/client.js";
+import * as turns from "../../dockethand/public/js/dockethand/turns.js";
+import { make_client, MAX_RESYNC_ATTEMPTS } from "../../dockethand/public/js/dockethand/client.js";
 
 const S = "ses_aaaaaaaaaaaaaaaa";
 const T = "turn_bbbbbbbbbbbbbbbb";
@@ -328,7 +328,7 @@ test("after New conversation, another tab's conversation is not joined", async (
 
 test("the full page never joins another tab's conversation", async () => {
 	const t = setup({ remembered: S });
-	// Nothing loaded, as on a fresh /desk/foreman or after expanding an empty drawer.
+	// Nothing loaded, as on a fresh /desk/dockethand or after expanding an empty drawer.
 	assert.equal(t.client.has_other_tab_conversation({ join: false }), false);
 	await t.client.recover({ join: false });
 	assert.equal(t.state.session, null);

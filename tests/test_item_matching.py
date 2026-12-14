@@ -2,8 +2,8 @@
 
 import pytest
 
-from foreman.demo.data.items import ITEMS
-from foreman.tools.matching import (
+from dockethand.demo.data.items import ITEMS
+from dockethand.tools.matching import (
 	ALL_WORDS,
 	EXACT_CODE,
 	EXACT_NAME,

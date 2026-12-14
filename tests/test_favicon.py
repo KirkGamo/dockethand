@@ -1,4 +1,4 @@
-"""The browser tab's icon: the Foreman mark from the website context unless the site sets its own,
+"""The browser tab's icon: the Dockethand mark from the website context unless the site sets its own,
 and /favicon.ico redirecting to whichever icon that is."""
 
 import importlib
@@ -8,22 +8,22 @@ from pathlib import Path
 
 import pytest
 
-from foreman import hooks
+from dockethand import hooks
 
 APP = Path(hooks.__file__).parent
 
 
 def test_the_website_context_points_at_a_shipped_mark():
 	favicon = hooks.website_context["favicon"]
-	assert favicon == "/assets/foreman/images/foreman-mark.svg"
-	assert (APP / "public" / "images" / "foreman-mark.svg").is_file()
-	assert hooks.page_renderer == ["foreman.favicon.FaviconRedirect"]
+	assert favicon == "/assets/dockethand/images/dockethand-mark.svg"
+	assert (APP / "public" / "images" / "dockethand-mark.svg").is_file()
+	assert hooks.page_renderer == ["dockethand.favicon.FaviconRedirect"]
 
 
 def test_the_demo_keeps_the_tasman_ridge_mark_as_its_favicon():
 	source = (APP / "demo" / "steps" / "site.py").read_text(encoding="utf-8")
 	assert '"favicon": MARK' in source
-	assert 'MARK = "/assets/foreman/images/tasman-ridge-mark.svg"' in source
+	assert 'MARK = "/assets/dockethand/images/tasman-ridge-mark.svg"' in source
 
 
 @pytest.fixture
@@ -47,11 +47,11 @@ def favicon(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
 		sys.modules, "frappe.website.page_renderers", types.ModuleType("frappe.website.page_renderers")
 	)
 	monkeypatch.setitem(sys.modules, "frappe.website.page_renderers.base_renderer", renderers)
-	monkeypatch.delitem(sys.modules, "foreman.favicon", raising=False)
-	module = importlib.import_module("foreman.favicon")
+	monkeypatch.delitem(sys.modules, "dockethand.favicon", raising=False)
+	module = importlib.import_module("dockethand.favicon")
 	module.frappe_stub = frappe
 	yield module
-	sys.modules.pop("foreman.favicon", None)
+	sys.modules.pop("dockethand.favicon", None)
 
 
 def test_only_favicon_ico_is_answered(favicon):
@@ -60,14 +60,14 @@ def test_only_favicon_ico_is_answered(favicon):
 	assert not favicon.FaviconRedirect("/login").can_render()
 
 
-def test_it_redirects_to_the_site_icon_or_the_foreman_mark(favicon):
-	favicon.frappe_stub.configured = "/assets/foreman/images/tasman-ridge-mark.svg"
+def test_it_redirects_to_the_site_icon_or_the_dockethand_mark(favicon):
+	favicon.frappe_stub.configured = "/assets/dockethand/images/tasman-ridge-mark.svg"
 	status, headers = favicon.FaviconRedirect("favicon.ico").render()
 	assert status == 302
-	assert headers["Location"] == "/assets/foreman/images/tasman-ridge-mark.svg"
+	assert headers["Location"] == "/assets/dockethand/images/tasman-ridge-mark.svg"
 	assert headers["Cache-Control"] == "public, max-age=3600"
 	favicon.frappe_stub.configured = None
-	assert favicon.FaviconRedirect("favicon.ico").render()[1]["Location"] == favicon.FOREMAN_MARK
+	assert favicon.FaviconRedirect("favicon.ico").render()[1]["Location"] == favicon.DOCKETHAND_MARK
 
 
 @pytest.mark.parametrize(
@@ -86,7 +86,7 @@ def test_it_redirects_to_the_site_icon_or_the_foreman_mark(favicon):
 	],
 )
 def test_the_redirect_never_leaves_the_site(favicon, configured):
-	assert favicon.icon_path(configured) == favicon.FOREMAN_MARK
+	assert favicon.icon_path(configured) == favicon.DOCKETHAND_MARK
 
 
 def test_an_uploaded_icon_is_followed(favicon):

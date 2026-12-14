@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from foreman.agent.tooling import PageContext, ToolContext, ToolError, UserContext
-from foreman.tools.inputs import (
+from dockethand.agent.tooling import PageContext, ToolContext, ToolError, UserContext
+from dockethand.tools.inputs import (
 	CheckBomShortageInput,
 	OverdueReceivablesInput,
 	ProjectHealthInput,
@@ -25,12 +25,12 @@ from foreman.tools.inputs import (
 )
 
 MODULES = (
-	"foreman.settings",
-	"foreman.tools.base",
-	"foreman.tools.manufacturing",
-	"foreman.tools.projects",
-	"foreman.tools.receivables",
-	"foreman.tools.purchasing",
+	"dockethand.settings",
+	"dockethand.tools.base",
+	"dockethand.tools.manufacturing",
+	"dockethand.tools.projects",
+	"dockethand.tools.receivables",
+	"dockethand.tools.purchasing",
 )
 YARD, STORE, SITE = "Raw Steel Yard - TRS", "Consumables Store - TRS", "Site Store - TRS"
 ALL_DOCTYPES = (
@@ -279,7 +279,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	frappe.whole_units = {"Nos"}
 	frappe._ = lambda text, *args, **kwargs: text
 	frappe.local = SimpleNamespace(
-		foreman_config=SimpleNamespace(allowed_doctypes=dict.fromkeys(ALL_DOCTYPES), allowed_reports=set())
+		dockethand_config=SimpleNamespace(allowed_doctypes=dict.fromkeys(ALL_DOCTYPES), allowed_reports=set())
 	)
 	frappe.PermissionError = type("PermissionError", (Exception,), {})
 	frappe.DoesNotExistError = type("DoesNotExistError", (Exception,), {})
@@ -355,7 +355,7 @@ def _ctx() -> ToolContext:
 	user = UserContext(
 		user="kiri@example.com",
 		full_name="Kiri",
-		roles=("Foreman User",),
+		roles=("Dockethand User",),
 		company="TRS",
 		currency="NZD",
 		time_zone="Pacific/Auckland",
@@ -373,7 +373,7 @@ def _ctx() -> ToolContext:
 
 
 def _run(module: str, handler: str) -> Callable[[Any], Any]:
-	function = getattr(importlib.import_module(f"foreman.tools.{module}"), handler)
+	function = getattr(importlib.import_module(f"dockethand.tools.{module}"), handler)
 	return lambda tool_input: function(tool_input, _ctx())
 
 
@@ -435,11 +435,11 @@ def test_on_order_is_in_the_stock_unit_with_its_date(fake: types.ModuleType) -> 
 
 def test_unreadable_work_orders_and_orders_are_left_out_with_the_reason(fake: types.ModuleType) -> None:
 	fake.readable -= {"Work Order"}
-	del fake.local.foreman_config.allowed_doctypes["Purchase Order"]
+	del fake.local.dockethand_config.allowed_doctypes["Purchase Order"]
 	result = _run("manufacturing", "check_bom_shortage")(CheckBomShortageInput(item="PF-18", quantity=20))
 	content = result.content
 	assert content["left_out"] == (
-		"Left out: open purchase orders, because Foreman's settings don't let it read Purchase Order; which "
+		"Left out: open purchase orders, because Dockethand's settings don't let it read Purchase Order; which "
 		"reservations belong to open work orders, because you don't have permission to read Work Order in ERPNext."
 	)
 	assert content["buildable_now"] == 0
@@ -481,7 +481,7 @@ def test_only_a_submitted_active_bom_is_used(fake: types.ModuleType) -> None:
 def test_phantoms_always_explode_and_do_not_explode_lines_never(
 	fake: types.ModuleType, row: dict, expected: bool
 ) -> None:
-	manufacturing = importlib.import_module("foreman.tools.manufacturing")
+	manufacturing = importlib.import_module("dockethand.tools.manufacturing")
 	assert manufacturing.explodes(row) is expected
 
 
@@ -720,7 +720,7 @@ def test_loose_words_find_the_clear_item_and_close_ones_ask(fake: types.ModuleTy
 	)
 	for row in fake.tables["Item"]:
 		row.setdefault("disabled", 0)
-	base = importlib.import_module("foreman.tools.base")
+	base = importlib.import_module("dockethand.tools.base")
 	assert base.one_item("M20 bolts")["name"] == "FAS-M20-60"
 	assert base.resolve_item("M20 bolts")[1] == "Item taken as M20 x 60 bolt (FAS-M20-60)."
 	assert base.resolve_item("FAS-M20-60")[1] is None

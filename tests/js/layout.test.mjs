@@ -15,7 +15,7 @@ import {
 	migrate_wide,
 	width_for_key,
 	width_from_pointer,
-} from "../../foreman/public/js/foreman/layout.js";
+} from "../../dockethand/public/js/dockethand/layout.js";
 
 test("the drawer resizes between 360 and 640 pixels", () => {
 	assert.equal(MIN_WIDTH, 360);

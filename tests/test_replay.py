@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from foreman.agent.llm import Message, TextBlock, ToolCallBlock, ToolResultBlock
-from foreman.agent.replay import (
+from dockethand.agent.llm import Message, TextBlock, ToolCallBlock, ToolResultBlock
+from dockethand.agent.replay import (
 	ReplayClient,
 	ReplayScript,
 	fill,
@@ -15,10 +15,10 @@ from foreman.agent.replay import (
 	similarity,
 	words,
 )
-from foreman.starter_prompts import role_prompts
-from foreman.tools.inputs import TOOL_DEFS
+from dockethand.starter_prompts import role_prompts
+from dockethand.tools.inputs import TOOL_DEFS
 
-SCRIPT_PATH = Path(__file__).resolve().parent.parent / "foreman" / "demo" / "data" / "replay.json"
+SCRIPT_PATH = Path(__file__).resolve().parent.parent / "dockethand" / "demo" / "data" / "replay.json"
 DATA = json.loads(SCRIPT_PATH.read_text(encoding="utf-8"))
 SCRIPT = ReplayScript.from_data(DATA)
 INPUTS = {tool.name: tool.input_model for tool in TOOL_DEFS}
@@ -277,7 +277,7 @@ def test_the_overdue_answer_drafts_a_named_reminder_for_each_customer() -> None:
 
 
 def ask(text: str) -> Message:
-	return Message("user", (TextBlock("<foreman_context>page</foreman_context>"), TextBlock(text)))
+	return Message("user", (TextBlock("<dockethand_context>page</dockethand_context>"), TextBlock(text)))
 
 
 def play(client: ReplayClient, messages: list[Message]):

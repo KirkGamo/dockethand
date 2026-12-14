@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-Foreman stores user messages, model answers, tool inputs and provider replies. Replies must replay exactly, or the provider rejects the next request. Frappe sanitises HTML on save for most text fields, which would alter stored bytes, and Desk renders Long Text and JSON fields as HTML in list and report views, where model or user text could inject markup.
+Dockethand stores user messages, model answers, tool inputs and provider replies. Replies must replay exactly, or the provider rejects the next request. Frappe sanitises HTML on save for most text fields, which would alter stored bytes, and Desk renders Long Text and JSON fields as HTML in list and report views, where model or user text could inject markup.
 
 ## Decision
 

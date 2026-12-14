@@ -4,7 +4,7 @@ import dataclasses
 import re
 from collections import Counter
 
-from foreman.demo.data import company, items, manufacturing, parties, stock, users
+from dockethand.demo.data import company, items, manufacturing, parties, stock, users
 
 ITEM_CODES = {item.code for item in items.ITEMS}
 WORKSTATIONS = {workstation.name: workstation for workstation in manufacturing.WORKSTATIONS}
@@ -211,10 +211,10 @@ def test_both_weld_bays_are_used_and_stairs_have_chequer_plate_treads() -> None:
 
 def test_users_are_scoped_as_the_plan_says() -> None:
 	for user in users.USERS:
-		assert users.FOREMAN_ROLE in user.roles
+		assert users.DOCKETHAND_ROLE in user.roles
 		assert len(user.roles) == len(set(user.roles))
 	supervisor = users.USERS[-1]
-	assert set(supervisor.roles) == {"Manufacturing User", "Stock User", users.FOREMAN_ROLE}
+	assert set(supervisor.roles) == {"Manufacturing User", "Stock User", users.DOCKETHAND_ROLE}
 	assert not any(role.startswith(("Accounts", "Sales")) for role in supervisor.roles)
 	assert "System Manager" in users.USERS[0].roles
 

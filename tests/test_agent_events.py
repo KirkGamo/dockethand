@@ -1,6 +1,6 @@
 import pytest
 
-from foreman.agent.events import ENVELOPE_KEYS, TurnEvents, action_updated
+from dockethand.agent.events import ENVELOPE_KEYS, TurnEvents, action_updated
 
 
 def test_action_updated_carries_the_whole_action_and_no_sequence() -> None:

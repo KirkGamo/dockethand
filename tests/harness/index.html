@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>Foreman panel harness</title>
+		<title>Dockethand panel harness</title>
 		<!-- Built by build.sh: the real panel bundle and stylesheet, and Desk's own stylesheet. -->
 		<script src="manifest.js"></script>
 		<script>
@@ -63,7 +63,7 @@
 					aria-expanded="false"
 					aria-controls="fm-drawer"
 				>
-					Foreman (Ctrl+J)
+					Dockethand (Ctrl+J)
 				</button>
 				<label
 					>Scenario
@@ -121,13 +121,13 @@
 
 				document
 					.getElementById("launcher")
-					.addEventListener("click", () => foreman.panel.toggle());
+					.addEventListener("click", () => dockethand.panel.toggle());
 				window.addEventListener(
 					"keydown",
 					(event) => {
 						if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "j") {
 							event.preventDefault();
-							foreman.panel.toggle();
+							dockethand.panel.toggle();
 						}
 					},
 					true

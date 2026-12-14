@@ -3,8 +3,8 @@ from itertools import pairwise
 
 import pytest
 
-from foreman.demo.context import SeedContext
-from foreman.demo.helpers import (
+from dockethand.demo.context import SeedContext
+from dockethand.demo.helpers import (
 	HISTORY_DAYS,
 	days_ago,
 	email_for,

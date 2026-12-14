@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from foreman.agent import events
-from foreman.agent.events import TurnEvents, iso_utc
+from dockethand.agent import events
+from dockethand.agent.events import TurnEvents, iso_utc
 
 STARTED = datetime(2026, 12, 10, 3, 14, 0, tzinfo=UTC)
 
@@ -79,7 +79,7 @@ def test_turn_failed_carries_the_contract_fields() -> None:
 	turn.text_delta("hello ")
 	event = turn.turn_failed(
 		code="internal",
-		message="Foreman hit an unexpected error and stopped. Try again.",
+		message="Dockethand hit an unexpected error and stopped. Try again.",
 		retryable=True,
 		text="hello ",
 		ended_at=STARTED,
@@ -89,7 +89,7 @@ def test_turn_failed_carries_the_contract_fields() -> None:
 	assert event["seq"] == 2
 	assert fields == {
 		"code": "internal",
-		"message": "Foreman hit an unexpected error and stopped. Try again.",
+		"message": "Dockethand hit an unexpected error and stopped. Try again.",
 		"retryable": True,
 		"text": "hello ",
 		"ended_at": "2026-12-10T03:14:00.000Z",

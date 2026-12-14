@@ -2,7 +2,7 @@
 
 ## Prototype
 
-`panel-prototype.html` is a static prototype of the Foreman panel inside a mock of ERPNext Desk. Open it straight from disk in any current browser. It fetches nothing: text uses the Frappe font stack (Inter when it is installed locally).
+`panel-prototype.html` is a static prototype of the Dockethand panel inside a mock of ERPNext Desk. Open it straight from disk in any current browser. It fetches nothing: text uses the Frappe font stack (Inter when it is installed locally).
 
 The control strip at the bottom switches state, theme, width and motion, and mirrors them in the URL hash, so a view can be linked directly: `#state=docket&theme=dark&width=390&motion=reduced`.
 
@@ -13,9 +13,9 @@ The Desk page around the panel is a mock, there to give the panel context. It sh
 
 ## Panel harness
 
-`tests/harness/` runs the real panel bundle outside ERPNext. It loads the built JavaScript and stylesheet, Desk's own stylesheet, a stub of the parts of `frappe` the panel uses (`call`, `realtime`, `session`, `boot`, `get_route`, `__`) and a player that replays recorded `foreman_event` sequences against it. Nothing calls a model or a site.
+`tests/harness/` runs the real panel bundle outside ERPNext. It loads the built JavaScript and stylesheet, Desk's own stylesheet, a stub of the parts of `frappe` the panel uses (`call`, `realtime`, `session`, `boot`, `get_route`, `__`) and a player that replays recorded `dockethand_event` sequences against it. Nothing calls a model or a site.
 
-Build it (needs Docker and the `foreman-erpnext:dev` image; it copies the working tree, installs the app's `package.json` dependencies with `yarn install --frozen-lockfile` as the image build does, and runs `bench build --app foreman` in a throwaway container, so the running stack is untouched). It prints the size of each built file:
+Build it (needs Docker and the `dockethand-erpnext:dev` image; it copies the working tree, installs the app's `package.json` dependencies with `yarn install --frozen-lockfile` as the image build does, and runs `bench build --app dockethand` in a throwaway container, so the running stack is untouched). It prints the size of each built file:
 
 ```sh
 tests/harness/build.sh /path/to/harness
@@ -35,7 +35,7 @@ node tests/harness/shoot.mjs /path/to/harness /path/to/shots answer stock:expand
 
 ## Unit tests
 
-The panel's logic lives in plain modules under `foreman/public/js/foreman/` (`turns.js`, `client.js`, `activity.js`, `markdown.js`, `routes.js`) with no Frappe or browser dependency; `client.js` takes its server calls, storage and clock as arguments, so its tests use stubs. The tests run on Node 24 and in CI, with no `npm install`: DOMPurify (`sanitise.js`) needs a browser and is exercised in the harness, while the tests check the renderer's output against the same allowlist, including a fuzz test and timing tests that keep rendering linear:
+The panel's logic lives in plain modules under `dockethand/public/js/dockethand/` (`turns.js`, `client.js`, `activity.js`, `markdown.js`, `routes.js`) with no Frappe or browser dependency; `client.js` takes its server calls, storage and clock as arguments, so its tests use stubs. The tests run on Node 24 and in CI, with no `npm install`: DOMPurify (`sanitise.js`) needs a browser and is exercised in the harness, while the tests check the renderer's output against the same allowlist, including a fuzz test and timing tests that keep rendering linear:
 
 ```sh
 node --test "tests/js/*.test.mjs"

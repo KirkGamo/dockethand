@@ -1,4 +1,4 @@
-"""Changing a draft Foreman prepared: the arithmetic of the before-and-after docket, every refusal,
+"""Changing a draft Dockethand prepared: the arithmetic of the before-and-after docket, every refusal,
 and the sign-off that refuses a draft someone changed since the docket was prepared."""
 
 import importlib
@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from foreman.agent import actions
-from foreman.agent.tooling import ToolError
-from foreman.tools import diff
-from foreman.tools.inputs import ProposeDraftChangesInput
+from dockethand.agent import actions
+from dockethand.agent.tooling import ToolError
+from dockethand.tools import diff
+from dockethand.tools.inputs import ProposeDraftChangesInput
 from tests.test_writes_stubbed import ctx, fake_frappe
 
 BOLT = diff.Line("row1", "FAS-M20-60", "M20 x 60 bolt, grade 8.8", 2000, "ea", 3.12, 6240)
@@ -126,7 +126,7 @@ def test_lines_are_matched_by_code_or_loose_words() -> None:
 		(diff.Request("bolts", remove=True, add=True), [BOLT], True, "both removes the line"),
 	],
 )
-def test_a_line_change_foreman_will_not_make_is_refused(
+def test_a_line_change_dockethand_will_not_make_is_refused(
 	request_: diff.Request, found: list[diff.Line], priced: bool, words: str
 ) -> None:
 	with pytest.raises(ToolError, match=words):
@@ -162,7 +162,9 @@ def test_the_last_line_is_never_removed() -> None:
 		("change the payment terms", "only the quantities, rates and lines"),
 	],
 )
-def test_changes_foreman_does_not_make_are_refused_with_what_to_do_in_erpnext(asked: str, words: str) -> None:
+def test_changes_dockethand_does_not_make_are_refused_with_what_to_do_in_erpnext(
+	asked: str, words: str
+) -> None:
 	message = diff.unsupported_message(asked)
 	assert words in message
 	assert "ERPNext" in message
@@ -267,7 +269,7 @@ def item(code: str, **changes: Any) -> dict[str, Any]:
 
 
 def order_price(rate: float, stock_qty: float = 2000) -> Any:
-	from foreman.tools.domain import OrderPrice
+	from dockethand.tools.domain import OrderPrice
 
 	return OrderPrice("PUR-ORD-2026-00031", date(2026, 11, 2), "Pacific Fasteners Ltd", stock_qty, rate)
 
@@ -281,19 +283,19 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	installed = fake_frappe(monkeypatch)
 	fake = next(installed)
 	allowed = {name: allowed_row() for name in ("Purchase Order", "Quotation", "Material Request")}
-	fake.local.foreman_config = replace_config(fake, allowed)
+	fake.local.dockethand_config = replace_config(fake, allowed)
 	fake.permitted = {"Purchase Order", "Item"}
 	fake.writable = {"Purchase Order"}
 	fake.has_permission = lambda doctype, ptype="read", **kwargs: (
 		doctype in (fake.writable if ptype == "write" else fake.permitted)
 	)
 	fake.docs = {ORDER: order_doc()}
-	# Executed Foreman Actions: the ones that created a draft, and the conversation's drafts, newest first.
+	# Executed Dockethand Actions: the ones that created a draft, and the conversation's drafts, newest first.
 	fake.created = [{"result_creation": CREATED}]
 	fake.latest = [{"result_doctype": "Purchase Order", "result_name": ORDER, "result_creation": CREATED}]
 
 	def get_all(doctype: str, filters: dict[str, Any] | None = None, **kwargs: Any) -> list[Any]:
-		assert doctype == "Foreman Action"
+		assert doctype == "Dockethand Action"
 		return fake.created if (filters or {}).get("kind") == "Create" else fake.latest
 
 	fake.get_all = get_all
@@ -311,7 +313,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	fake.db.get_value = get_value
 	fake.cleared_cache: list[str] = []
 	fake.clear_document_cache = lambda doctype, name: fake.cleared_cache.append(name)
-	sys.modules.pop("foreman.tools.changes", None)
+	sys.modules.pop("dockethand.tools.changes", None)
 	module = changes()
 	# What the tool reads besides the draft: items, prices, past orders and stock levels.
 	fake.items = {"FAS-M20-60": item("FAS-M20-60", item_name="M20 x 60 bolt, grade 8.8")}
@@ -334,17 +336,17 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	monkeypatch.setattr(module.writes, "reorder_check", lambda item, adding, this: fake.reorder)
 	monkeypatch.setattr(module.writes, "digest", lambda doc: {"grand_total": doc.grand_total})
 	yield fake
-	sys.modules.pop("foreman.tools.changes", None)
+	sys.modules.pop("dockethand.tools.changes", None)
 	next(installed, None)
 
 
 def replace_config(fake: types.ModuleType, allowed: dict[str, SimpleNamespace]) -> Any:
-	current = fake.local.foreman_config
+	current = fake.local.dockethand_config
 	return SimpleNamespace(**(vars(current) | {"allowed_doctypes": allowed}))
 
 
 def changes() -> types.ModuleType:
-	return importlib.import_module("foreman.tools.changes")
+	return importlib.import_module("dockethand.tools.changes")
 
 
 def change(**fields: Any) -> ProposeDraftChangesInput:
@@ -435,17 +437,17 @@ def test_unsupported_changes_are_refused_before_anything_is_read(
 def test_with_drafting_or_changing_off_the_tool_refuses(stub: types.ModuleType) -> None:
 	stub.get_doc = lambda *args: pytest.fail("the draft was read")
 	for flags in ({"allow_create": False}, {"allow_update": False}):
-		allowed = {name: allowed_row(**flags) for name in stub.local.foreman_config.allowed_doctypes}
-		stub.local.foreman_config = replace_config(stub, allowed)
+		allowed = {name: allowed_row(**flags) for name in stub.local.dockethand_config.allowed_doctypes}
+		stub.local.dockethand_config = replace_config(stub, allowed)
 		with pytest.raises(ToolError, match="not allowed to change") as refused:
 			build()
 		assert refused.value.refusal == "allowlist"
 
 
 def test_a_type_off_in_settings_is_refused_while_others_stay_on(stub: types.ModuleType) -> None:
-	allowed = dict(stub.local.foreman_config.allowed_doctypes)
+	allowed = dict(stub.local.dockethand_config.allowed_doctypes)
 	allowed["Purchase Order"] = allowed_row(allow_update=False)
-	stub.local.foreman_config = replace_config(stub, allowed)
+	stub.local.dockethand_config = replace_config(stub, allowed)
 	with pytest.raises(ToolError, match="not allowed to change purchase orders") as refused:
 		build()
 	assert refused.value.refusal == "allowlist"
@@ -472,11 +474,11 @@ def test_an_unreadable_draft_gets_the_same_answer_as_a_missing_one(stub: types.M
 	assert unreadable.value.message == missing.value.message.replace("PUR-ORD-2026-00099", ORDER)
 
 
-def test_a_draft_foreman_did_not_prepare_is_refused(stub: types.ModuleType) -> None:
+def test_a_draft_dockethand_did_not_prepare_is_refused(stub: types.ModuleType) -> None:
 	stub.created = []
 	with pytest.raises(ToolError, match="did not prepare"):
 		build()
-	# A later document that took the name of a deleted Foreman draft does not count.
+	# A later document that took the name of a deleted Dockethand draft does not count.
 	stub.created = [{"result_creation": datetime(2026, 12, 9, 9, 0, 0)}]
 	with pytest.raises(ToolError, match="did not prepare"):
 		build(document=ORDER)
@@ -678,8 +680,8 @@ def test_the_dry_run_rolls_back_and_the_docket_shows_before_and_after(stub: type
 	copy_of = stub.docs[ORDER]
 	run = module.dry_run(result)
 	assert stub.db.calls[-2:] == [
-		("savepoint", "foreman_change_proposal"),
-		("rollback", "foreman_change_proposal"),
+		("savepoint", "dockethand_change_proposal"),
+		("rollback", "dockethand_change_proposal"),
 	]
 	assert stub.cleared_cache == [ORDER]
 	assert copy_of.saved  # saved inside the savepoint, which was rolled back
@@ -758,7 +760,7 @@ def test_a_quotation_line_rate_and_an_added_line_use_the_selling_price(stub: typ
 
 
 def pending_row(stub: types.ModuleType, **saved: Any) -> SimpleNamespace:
-	from foreman.codec import dumps
+	from dockethand.codec import dumps
 
 	payload = {
 		"tool": "propose_draft_changes",
@@ -776,7 +778,7 @@ def pending_row(stub: types.ModuleType, **saved: Any) -> SimpleNamespace:
 
 
 def writes_module() -> types.ModuleType:
-	# The module `changes` uses: an earlier test may have left another on the `foreman.tools` package.
+	# The module `changes` uses: an earlier test may have left another on the `dockethand.tools` package.
 	return changes().writes
 
 
@@ -786,7 +788,7 @@ def test_a_draft_modified_since_the_docket_is_refused_and_nothing_is_saved(stub:
 	stub.get_doc = lambda *args: pytest.fail("the draft was loaded to change")
 	with pytest.raises(writes_module().Changed, match="Someone changed PUR-ORD-2026-00041"):
 		changes().execute(row, ctx(), None)
-	assert ("savepoint", "foreman_change") not in stub.db.calls
+	assert ("savepoint", "dockethand_change") not in stub.db.calls
 
 
 @pytest.mark.parametrize(("docstatus", "words"), [(1, "no longer a draft"), (2, "no longer a draft")])
@@ -813,7 +815,7 @@ def test_a_stored_change_that_does_not_match_its_hash_is_refused(stub: types.Mod
 
 
 def test_the_tool_never_has_a_confirming_or_submitting_name() -> None:
-	from foreman.tools.inputs import TOOL_DEFS
+	from dockethand.tools.inputs import TOOL_DEFS
 
 	names = [tool.name for tool in TOOL_DEFS]
 	assert "propose_draft_changes" in names

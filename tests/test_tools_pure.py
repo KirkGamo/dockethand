@@ -7,15 +7,15 @@ from urllib.parse import unquote
 import pytest
 from pydantic import ValidationError
 
-from foreman.agent.tooling import ToolKind, ToolRegistry, ToolResult, ToolSpec
-from foreman.tools.inputs import (
+from dockethand.agent.tooling import ToolKind, ToolRegistry, ToolResult, ToolSpec
+from dockethand.tools.inputs import (
 	TOOL_DEFS,
 	GetStockLevelsInput,
 	ListRecordsInput,
 	RunReportInput,
 	SearchRecordsInput,
 )
-from foreman.tools.shaping import (
+from dockethand.tools.shaping import (
 	choices_text,
 	compact_row,
 	json_value,

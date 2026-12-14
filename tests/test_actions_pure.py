@@ -1,11 +1,11 @@
-"""The sign-off rules in foreman/agent/actions.py: what may be proposed, signed off, discarded or undone."""
+"""The sign-off rules in dockethand/agent/actions.py: what may be proposed, signed off, discarded or undone."""
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from foreman.agent import actions
-from foreman.agent.actions import Caps, DraftState
+from dockethand.agent import actions
+from dockethand.agent.actions import Caps, DraftState
 
 NOW = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
 
