@@ -94,7 +94,7 @@ Go back to `/desk/tasman-ridge` and start a new conversation.
 
 Type: **Order 2,000 M20 bolts from our usual supplier at the last price.**
 
-What appears: a purchase order docket for Pacific Fasteners Ltd, 2,000 bolts at $3.12, total $7,176.00 with GST, and the assumptions it made. Sign it off: a draft purchase order is created. Its number depends on the day the site was seeded (PUR-ORD-2026-00041, or 00043 on a site seeded on a Monday); read it off the screen.
+What appears: a purchase order docket for Pacific Fasteners Ltd, 2,000 bolts at $3.12, total $7,176.00 with GST, and the assumptions it made. Sign it off: draft purchase order PUR-ORD-2026-00041 is created.
 
 ### A6. Make that 2,500 bolts (same conversation)
 
