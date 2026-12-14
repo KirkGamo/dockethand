@@ -110,6 +110,115 @@ services:
       redis-queue:
         condition: service_healthy
 
+  # Gives every other site, such as plain.localhost, the new code's schema after the demo site is
+  # ready. Nothing waits for it, so a slow or failing migration there never holds back the demo
+  # site; it exits 1 if any site failed (`docker compose -f docker/compose.yaml logs migrate-other-sites`).
+  migrate-other-sites:
+    <<: *app
+    restart: "no"
+    command:
+      - bash
+      - -c
+      - |
+        failed=0
+        for config in sites/*/site_config.json; do
+          [ -e "$$config" ] || continue
+          site=$${config#sites/}
+          site=$${site%/site_config.json}
+          [ "$$site" = "$$DEMO_SITE" ] && continue
+          echo "Migrating site $$site"
+          if ! timeout "$$MIGRATE_TIMEOUT" bench --site "$$site" migrate; then
+            echo "Migrating $$site failed or took longer than $$MIGRATE_TIMEOUT s" >&2
+            failed=1
+          fi
+        done
+        echo "Other sites done"
+        exit $$failed
+    environment:
+      DEMO_SITE: dockethand.localhost
+      MIGRATE_TIMEOUT: "900"
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+
+  # Adds or removes a second site with ERPNext and Dockethand and no demo data, for checking the
+  # app on an ordinary site. Never started by `up`; run it by hand (docker/README.md, "A second
+  # site"): `docker compose -f docker/compose.yaml run --rm extra-site add|remove`.
+  extra-site:
+    <<: *app
+    profiles: ["extra-site"]
+    restart: "no"
+    entrypoint:
+      - /usr/local/bin/entrypoint.sh
+      - bash
+      - -c
+      - |
+        set -e
+        site=$$EXTRA_SITE
+        # The same rule as the frontend's site map, which serves names of up to 100 characters.
+        if [[ ! $$site =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$$ ]] || [ $${#site} -gt 100 ]; then
+          echo "Not a site name of at most 100 characters: $$site" >&2
+          exit 2
+        fi
+        if ! jq -e '.db_host' sites/common_site_config.json >/dev/null 2>&1; then
+          echo "The stack is not configured yet; start it with up first" >&2
+          exit 2
+        fi
+        # Never the demo site, by name or by the marker create-site gives it.
+        if [ "$$site" = "$$DEMO_SITE" ] || jq -e '.dockethand_demo_site' "sites/$$site/site_config.json" >/dev/null 2>&1; then
+          echo "$$site is the demo site; extra-site leaves it alone" >&2
+          exit 2
+        fi
+        case "$${1:-}" in
+          add)
+            if [ -e "sites/$$site" ]; then
+              echo "Site $$site already exists; remove it first" >&2
+              exit 1
+            fi
+            bench new-site "$$site" \
+              --mariadb-user-host-login-scope='%' \
+              --db-root-username=root \
+              --db-root-password="$$DB_ROOT_PASSWORD" \
+              --admin-password="$$ADMIN_PASSWORD" \
+              --install-app erpnext \
+              --install-app dockethand
+            bench --site "$$site" set-config -p mute_emails 1
+            bench --site "$$site" set-config host_name "http://$$site:8080"
+            echo "Site $$site is ready at http://$$site:8080"
+            ;;
+          remove)
+            if [ ! -f "sites/$$site/site_config.json" ]; then
+              echo "There is no site $$site (no sites/$$site/site_config.json)" >&2
+              exit 1
+            fi
+            bench drop-site "$$site" \
+              --db-root-username=root \
+              --db-root-password="$$DB_ROOT_PASSWORD" \
+              --archived-sites-path /tmp/archived-sites \
+              --no-backup \
+              --force
+            echo "Site $$site is removed"
+            ;;
+          *)
+            echo "Usage: docker compose -f docker/compose.yaml run --rm extra-site add|remove" >&2
+            exit 2
+            ;;
+        esac
+      - extra-site
+    command: ["add"]
+    environment:
+      EXTRA_SITE: plain.localhost
+      DEMO_SITE: dockethand.localhost
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redis-queue:
+        condition: service_healthy
+
   backend:
     <<: [*app, *after-site]
     build:
@@ -145,21 +254,91 @@ services:
 
   frontend:
     <<: *app
-    # The site's host name resolves to this service inside the network. The wkhtmltopdf engine
+    # The sites' host names resolve to this service inside the network. The wkhtmltopdf engine
     # (report PDFs, and any print format set to it) fetches styles and images from the site URL,
-    # http://dockethand.localhost:8080, which otherwise does not resolve in the backend or workers.
+    # such as http://dockethand.localhost:8080, which otherwise does not resolve in the backend or
+    # workers. plain.localhost is the optional second site (docker/README.md, "A second site").
     networks:
       frappe_network:
         aliases:
           - dockethand.localhost
+          - plain.localhost
     restart: unless-stopped
-    command: ["nginx-entrypoint.sh"]
+    # Routes each request to the site its host names, through the map in conf.d/00-sites.conf:
+    # every site on the bench answers to its own name; any other host, including localhost and
+    # 127.0.0.1, gets DEFAULT_SITE. The image's template uses FRAPPE_SITE_NAME_HEADER for the site
+    # header, the site's public folder, the protected-file path and the socket's Origin, so all four
+    # follow the map. The loop rewrites the map when a site is added or dropped and reloads nginx.
+    # A new map is tested on its own with `nginx -t` before it replaces the live one, so a map
+    # nginx would refuse never reaches the disk it starts from.
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        map=/etc/nginx/conf.d/00-sites.conf
+        routes() {
+          # A map key takes 8 bytes plus its length + 2 rounded up to 8, and a bucket also needs an
+          # 8-byte end marker, so 128-byte buckets hold any name of up to 110 characters (nginx's
+          # default of 64 stops at 46). Names longer than 100 are left out of the map.
+          echo 'map_hash_bucket_size 128;'
+          echo 'map $$host $$frappe_site {'
+          echo "	default $$DEFAULT_SITE;"
+          if [ "$${1:-}" != default-only ]; then
+            for config in sites/*/site_config.json; do
+              [ -e "$$config" ] || continue
+              site=$${config#sites/}
+              site=$${site%/site_config.json}
+              # Plain host names only, so a folder name can never add nginx syntax to the map.
+              if [[ $$site =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$$ && ! $$site =~ ^(default|hostnames|include|volatile)$$ ]] && [ $${#site} -le 100 ]; then
+                echo "	$$site $$site;"
+              fi
+            done
+          fi
+          echo '}'
+        }
+        # Tests a map file alone, in a throwaway config the running nginx never loads.
+        map_ok() {
+          printf 'events {}\nhttp {\n\tinclude %s;\n}\n' "$$1" > /tmp/sites-test.conf
+          nginx -t -q -e stderr -c /tmp/sites-test.conf
+        }
+        routes > "$$map.new"
+        if ! map_ok "$$map.new"; then
+          echo "Site map refused by nginx -t; serving only $$DEFAULT_SITE" >&2
+          routes default-only > "$$map.new"
+        fi
+        mv "$$map.new" "$$map"
+        (
+          set +e
+          while sleep 5; do
+            if ! routes > "$$map.new"; then
+              echo "Could not write a new site map; keeping the current one" >&2
+              continue
+            fi
+            if cmp -s "$$map.new" "$$map" || cmp -s "$$map.new" /tmp/sites.refused; then
+              rm -f "$$map.new"
+              continue
+            fi
+            if ! map_ok "$$map.new"; then
+              echo "New site map refused by nginx -t; keeping the current one" >&2
+              mv "$$map.new" /tmp/sites.refused
+              continue
+            fi
+            if mv "$$map.new" "$$map" && nginx -s reload; then
+              echo "Site map updated and nginx reloaded"
+            else
+              echo "Could not install the new site map or reload nginx" >&2
+            fi
+          done
+        ) &
+        exec nginx-entrypoint.sh
     stop_signal: SIGQUIT
     stop_grace_period: 10s
     environment:
       BACKEND: backend:8000
       SOCKETIO: websocket:9000
-      FRAPPE_SITE_NAME_HEADER: dockethand.localhost
+      DEFAULT_SITE: dockethand.localhost
+      FRAPPE_SITE_NAME_HEADER: $$frappe_site
       UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
       UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
       UPSTREAM_REAL_IP_RECURSIVE: "off"
