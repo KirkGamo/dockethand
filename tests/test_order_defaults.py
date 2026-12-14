@@ -46,6 +46,7 @@ def item(code: str, warehouse: str | None = None, *, stock: bool = True) -> dict
 
 ITEMS = {
 	"FAS-M20-60": item("FAS-M20-60", STORE),
+	"FAS-M16-50": item("FAS-M16-50", STORE),
 	"OAK-BOARD-25": item("OAK-BOARD-25"),
 	"PLY-17": item("PLY-17"),
 	"FREIGHT": item("FREIGHT", stock=False),
@@ -180,6 +181,21 @@ def test_each_way_a_line_was_placed_is_said_with_its_items(order_tool: types.Mod
 	]
 
 
+def test_several_items_at_their_own_defaults_among_other_sources_read_each_items(
+	order_tool: types.ModuleType,
+) -> None:
+	draft = order_tool.build_purchase_order(order("FAS-M20-60", "FAS-M16-50", "OAK-BOARD-25"), ctx())
+	assert delivered(draft) == [
+		f"Delivered to {STORE}, each item's default warehouse: FAS-M20-60, FAS-M16-50.",
+		f"Delivered to {STORES}, the company's default warehouse: OAK-BOARD-25.",
+	]
+
+
+def test_several_items_all_at_their_defaults_keep_the_one_sentence(order_tool: types.ModuleType) -> None:
+	draft = order_tool.build_purchase_order(order("FAS-M20-60", "FAS-M16-50"), ctx())
+	assert delivered(draft) == [f"Delivered to {STORE}, each item's default warehouse."]
+
+
 def test_with_no_warehouse_anywhere_the_model_is_told_to_ask(order_tool: types.ModuleType) -> None:
 	order_tool.reads["company_default"] = None
 	with pytest.raises(ToolError, match="Ask the user which warehouse") as raised:
@@ -190,8 +206,22 @@ def test_with_no_warehouse_anywhere_the_model_is_told_to_ask(order_tool: types.M
 
 def test_a_company_default_that_cannot_take_stock_is_not_used(order_tool: types.ModuleType) -> None:
 	order_tool.reads["company_default"] = "All Warehouses - TRS"
-	with pytest.raises(ToolError, match="no default warehouse this order can use"):
+	with pytest.raises(ToolError, match="neither does Tasman Ridge Structures Ltd's default"):
 		order_tool.build_purchase_order(order("OAK-BOARD-25"), ctx())
+
+
+def test_the_refusal_never_says_an_order_named_no_warehouse_when_it_did(
+	order_tool: types.ModuleType,
+) -> None:
+	# The earlier order's warehouse is disabled now: it gave one, just not one this order can use.
+	order_tool.reads["company_default"] = None
+	order_tool.reads["orders"] = [
+		{"name": "PUR-ORD-2026-00031", "item_code": "OAK-BOARD-25", "warehouse": "Old Shed - TRS"}
+	]
+	with pytest.raises(ToolError) as raised:
+		order_tool.build_purchase_order(order("OAK-BOARD-25"), ctx())
+	assert f"no earlier order from {SUPPLIER} gives a warehouse this order can use" in str(raised.value)
+	assert "names one" not in str(raised.value)
 
 
 def test_an_unreadable_purchase_order_history_goes_straight_to_the_company_default(
@@ -215,6 +245,31 @@ def test_a_warehouse_the_user_named_is_used_for_every_stock_line_and_not_assumed
 	)
 	assert warehouses(draft) == {"FAS-M20-60": YARD, "OAK-BOARD-25": YARD, "FREIGHT": None}
 	assert delivered(draft) == []
+
+
+def test_a_named_warehouse_on_an_order_with_no_stock_lines_is_checked_but_not_used(
+	order_tool: types.ModuleType,
+) -> None:
+	draft = order_tool.build_purchase_order(order("FREIGHT", warehouse=YARD), ctx())
+	assert warehouses(draft) == {"FREIGHT": None}
+	assert delivered(draft) == []
+	assert ("Warehouse", YARD) not in draft.links
+	with pytest.raises(ToolError, match="is a group of warehouses"):
+		order_tool.build_purchase_order(order("FREIGHT", warehouse="All Warehouses - TRS"), ctx())
+
+
+def test_a_named_warehouse_when_dockethand_may_not_read_warehouses_is_refused_by_the_settings(
+	order_tool: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	import dockethand.tools.base as base
+
+	# The stand-in settings allow no Warehouse; only that check runs for real.
+	monkeypatch.setattr(
+		order_tool, "require", lambda *doctypes: base.require(*doctypes) if "Warehouse" in doctypes else None
+	)
+	with pytest.raises(ToolError, match="not a record type Dockethand can read") as raised:
+		order_tool.build_purchase_order(order("FAS-M20-60", warehouse=YARD), ctx())
+	assert raised.value.refusal == "allowlist"
 
 
 @pytest.mark.parametrize(

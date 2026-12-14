@@ -485,10 +485,12 @@ def delivery_assumptions(placed: list[tuple[str, str, str | None]], count: int) 
 	if everyone and len(groups) == 1:
 		((warehouse, why),) = groups
 		return [f"Delivered to {warehouse}, {why}."]
-	return [
-		f"Delivered to {warehouse}, {why}: {', '.join(dict.fromkeys(codes))}."
-		for (warehouse, why), codes in groups.items()
-	]
+	lines = []
+	for (warehouse, why), codes in groups.items():
+		unique = list(dict.fromkeys(codes))
+		said = why.replace("the item's", "each item's") if len(unique) > 1 else why
+		lines.append(f"Delivered to {warehouse}, {said}: {', '.join(unique)}.")
+	return lines
 
 
 def no_tax_assumption(company: str, kind: str) -> str:
@@ -723,8 +725,8 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 					found = fallback_warehouse(code, supplier, company)
 					if found is None:
 						raise ToolError(
-							f"{item_label(item)} has no default warehouse, no earlier order from {supplier} "
-							f"names one, and {company} has no default warehouse this order can use. Ask the user "
+							f"{item_label(item)} has no default warehouse, no earlier order from {supplier} gives a "
+							f"warehouse this order can use, and neither does {company}'s default. Ask the user "
 							"which warehouse it should be delivered to, then call again with that warehouse.",
 							summary=_("Could not prepare a purchase order: no warehouse for {0}").format(
 								code
