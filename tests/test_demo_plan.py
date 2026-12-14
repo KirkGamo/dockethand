@@ -30,6 +30,10 @@ def test_dates_are_working_days() -> None:
 	# A Sunday whose Monday is still to come goes back to Thursday or Friday.
 	assert P.on(date(2026, 12, 13), 0) in (date(2026, 12, 10), date(2026, 12, 11))
 	assert P.on(date(2026, 12, 10), -2) == date(2026, 12, 14)  # a future Saturday forward to Monday
+	# The same distance back picks the same weekday for a weekend day, whatever the seed day.
+	for weeks in range(1, 30):
+		later = date(2026, 12, 10) + timedelta(weeks=weeks)
+		assert P.on(later, 5) - P.on(date(2026, 12, 10), 5) == timedelta(weeks=weeks)
 
 
 def test_due_dates_follow_the_payment_terms() -> None:
@@ -194,6 +198,63 @@ def test_volumes_suit_a_mid_size_fabricator(plan) -> None:
 	assert 25 <= len(plan.of(P.SalesOrder)) <= 40
 	assert 25 <= len(plan.of(P.PurchaseOrder)) <= 45
 	assert len(projects.PROJECTS) == 5
+
+
+# Every day for twelve weeks around the first demo seeds, Mondays 7 and 14 December 2026 included.
+EVERY_DAY = [date(2026, 11, 2) + timedelta(days=offset) for offset in range(84)]
+
+
+def demo_figures(plan: P.Plan) -> dict:
+	"""What the demo script quotes that the plan decides, whatever day the seed runs."""
+	received = {receipt.order for receipt in plan.of(P.PurchaseReceipt)}
+	frame = dict(P.BOMS["PF-18"].components)
+	m20_orders = [
+		(order.supplier, line.qty, line.rate)
+		for order in plan.of(P.PurchaseOrder)
+		for line in order.lines
+		if line.item == history.M20
+	]
+	return {
+		"310UB40": (plan.stock[("310UB40", "Raw Steel Yard")], plan.stock[("310UB40", P.WIP)]),
+		"310UB40 on order": sum(
+			line.qty
+			for order in plan.of(P.PurchaseOrder)
+			if order.key not in received
+			for line in order.lines
+			if line.item == "310UB40"
+		),
+		"last two M20 orders": m20_orders[-2:],
+		"short for 20 frames": {
+			code: round(qty * history.HARBOUR_FRAMES - plan.store_stock(code), 3)
+			for code, qty in frame.items()
+			if plan.store_stock(code) < qty * history.HARBOUR_FRAMES
+		},
+		"frames buildable": min(int(plan.store_stock(code) // qty) for code, qty in frame.items()),
+		"overdue": sorted((invoice.key, invoice.amount) for invoice in plan.overdue_invoices()),
+		"open orders due this week": sorted(order.key for order in plan.open_orders_due_this_week()),
+	}
+
+
+def test_the_seed_makes_forty_purchase_orders_and_the_same_demo_figures_every_day() -> None:
+	# The first draft order Dockethand prepares is PUR-ORD-2026-00041 only when the seed made 40.
+	assert {date(2026, 12, 7), date(2026, 12, 10), date(2026, 12, 14)} <= set(EVERY_DAY)
+	expected = {
+		"310UB40": (38.4, 18),
+		"310UB40 on order": 96,
+		"last two M20 orders": [
+			(history.M20_SUPPLIER, 700, history.M20_OLD_RATE),
+			(history.M20_SUPPLIER, 370, history.M20_NEW_RATE),
+		],
+		"short for 20 frames": {"410UB54": 71.6, "360UB45": 256.8, history.M20: 174},
+		"frames buildable": 6,
+	}
+	reference = demo_figures(P.build_plan(TODAY))
+	assert {key: reference[key] for key in expected} == expected
+	assert history.M20_NEW_RATE == 3.12 and history.M20_SUPPLIER == "Pacific Fasteners Ltd"
+	for day in EVERY_DAY:
+		plan = P.build_plan(day)
+		assert len(plan.of(P.PurchaseOrder)) == 40, day
+		assert demo_figures(plan) == reference, day
 
 
 def test_harbour_and_coastal_projects_exist_for_their_customers() -> None:
