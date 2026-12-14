@@ -70,7 +70,7 @@ class RunReportInput(_Input):
 	report: str = Field(min_length=1, max_length=140, description="Report name, e.g. Accounts Receivable.")
 	filters: dict[str, Scalar | list[Scalar]] = Field(
 		default_factory=dict,
-		description='Report filters by field name, e.g. {"item_code": "310UB40"}. Dates as YYYY-MM-DD. '
+		description='Report filters by field name, e.g. {"item_code": "ITEM-0001"}. Dates as YYYY-MM-DD. '
 		"company, from_date, to_date and report_date are filled in when left out. If a filter is wrong, "
 		"the error lists the ones the report accepts.",
 	)
@@ -78,7 +78,7 @@ class RunReportInput(_Input):
 
 class GetStockLevelsInput(_Input):
 	item: str = Field(
-		min_length=1, max_length=140, description="Item code such as 310UB40, or part of the item name."
+		min_length=1, max_length=140, description="Item code such as ITEM-0001, or part of the item name."
 	)
 	warehouse: str | None = Field(
 		default=None, max_length=140, description="Only this warehouse. Leave empty for all."
@@ -89,7 +89,7 @@ class CheckBomShortageInput(_Input):
 	item: str = Field(
 		min_length=1,
 		max_length=140,
-		description="The item to build, such as PF-18 or part of its name, or a BOM ID such as BOM-PF-18-001.",
+		description="The item to build, by item code or part of its name, or a BOM ID such as BOM-ITEM-0001-001.",
 	)
 	quantity: float = Field(default=1, gt=0, le=100000, description="How many to build. Default 1.")
 
@@ -139,13 +139,13 @@ class PurchaseOrdersDueInput(_Input):
 class ReorderStatusInput(_Input):
 	item: str | None = Field(default=None, max_length=140, description="Only this item code or name.")
 	item_group: str | None = Field(
-		default=None, max_length=140, description="Only items in this group, e.g. Fasteners."
+		default=None, max_length=140, description="Only items in this group, e.g. Raw Material."
 	)
 
 
 class PurchasePriceHistoryInput(_Input):
 	item: str = Field(
-		min_length=1, max_length=140, description="Item code such as FAS-M20-60, or part of its name."
+		min_length=1, max_length=140, description="Item code such as ITEM-0001, or part of its name."
 	)
 	supplier: str | None = Field(default=None, max_length=140, description="Only orders from this supplier.")
 	orders: int = Field(default=5, ge=2, le=20, description="How many recent orders to show. Default 5.")
@@ -155,7 +155,7 @@ class TraceHeatInput(_Input):
 	heat: str | None = Field(
 		default=None,
 		max_length=140,
-		description="A heat number (the batch ID on the mill certificate), such as HR24117, to trace forward.",
+		description="A heat number (the batch ID on the mill certificate) to trace forward.",
 	)
 	work_order: str | None = Field(
 		default=None, max_length=140, description="A work order ID, to list the heats it used."
@@ -177,7 +177,7 @@ DATE = "A date as YYYY-MM-DD."
 
 class Line(_Input):
 	item: str = Field(
-		min_length=1, max_length=140, description="Item code such as FAS-M20-60, or part of its name."
+		min_length=1, max_length=140, description="Item code such as ITEM-0001, or part of its name."
 	)
 	quantity: float = Field(gt=0, le=1_000_000, description="How many, in the item's stock unit.")
 	rate: float | None = Field(
@@ -190,7 +190,7 @@ class Line(_Input):
 
 class StockLine(_Input):
 	item: str = Field(
-		min_length=1, max_length=140, description="Item code such as 310UB40, or part of its name."
+		min_length=1, max_length=140, description="Item code such as ITEM-0001, or part of its name."
 	)
 	quantity: float = Field(gt=0, le=1_000_000, description="How many, in the item's stock unit.")
 
@@ -247,7 +247,7 @@ class LineChange(_Input):
 	item: str = Field(
 		min_length=1,
 		max_length=140,
-		description="Item code such as FAS-M20-60, or part of its name, as on the draft or to add.",
+		description="Item code such as ITEM-0001, or part of its name, as on the draft or to add.",
 	)
 	quantity: float | None = Field(
 		default=None, gt=0, le=1_000_000, description="The new quantity, or the quantity of a line to add."
