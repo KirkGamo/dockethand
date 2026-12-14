@@ -5,8 +5,8 @@ from datetime import date, datetime
 import pytest
 from pydantic import ValidationError
 
-from foreman.tools import domain
-from foreman.tools.inputs import (
+from dockethand.tools import domain
+from dockethand.tools.inputs import (
 	TOOL_DEFS,
 	CheckBomShortageInput,
 	OverdueReceivablesInput,

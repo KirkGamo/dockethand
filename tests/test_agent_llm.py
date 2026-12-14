@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from foreman.agent.llm import (
+from dockethand.agent.llm import (
 	LLMRateLimited,
 	LLMUnavailable,
 	Message,
@@ -19,7 +19,7 @@ TOOLS = ({"name": "get_stock", "description": "Stock.", "input_schema": {"type":
 
 
 def user(text: str) -> Message:
-	return Message("user", (TextBlock("<foreman_context>\n</foreman_context>"), TextBlock(text)))
+	return Message("user", (TextBlock("<dockethand_context>\n</dockethand_context>"), TextBlock(text)))
 
 
 class Recorder:
@@ -169,7 +169,9 @@ def test_loads_from_json_data_and_picks_a_script_by_the_typed_text() -> None:
 
 
 def test_matching_is_on_what_the_user_typed_not_the_context_block() -> None:
-	client = ScriptedClient.from_data({"scripts": [{"match": "foreman_context", "turns": [{"text": "x"}]}]})
+	client = ScriptedClient.from_data(
+		{"scripts": [{"match": "dockethand_context", "turns": [{"text": "x"}]}]}
+	)
 	with pytest.raises(LLMUnavailable):
 		play(client, (user("hello"),))
 

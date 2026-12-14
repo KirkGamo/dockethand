@@ -9,7 +9,7 @@ import {
 	needs_prompts,
 	prompts_key,
 	settle_prompts,
-} from "../../foreman/public/js/foreman/prompts.js";
+} from "../../dockethand/public/js/dockethand/prompts.js";
 
 const BATCH = { view: "form", doctype: "Batch", docname: "HR24117", route: "/desk/batch/HR24117" };
 const PROMPTS = [{ text: "Where did this heat go?", kind: "page" }];

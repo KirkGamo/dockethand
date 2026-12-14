@@ -539,7 +539,7 @@
 	};
 	const docket_session = (turn, action) => [session_payload([turn], null, [action])];
 	const STALE =
-		"Prices or defaults have changed since this proposal: FAS-M20-60 rate $3.12 is now $3.40. Nothing was created. Ask Foreman for a fresh proposal.";
+		"Prices or defaults have changed since this proposal: FAS-M20-60 rate $3.12 is now $3.40. Nothing was created. Ask Dockethand for a fresh proposal.";
 
 	// -----------------------------------------------------------------------------------------
 	// Scenarios. `ask` is typed and sent on load; `send` answers send_message; `retry` answers
@@ -642,7 +642,7 @@
 						"failed",
 						9000,
 						"model_unreachable",
-						"Foreman couldn't reach the model. Try again in a moment.",
+						"Dockethand couldn't reach the model. Try again in a moment.",
 						true,
 					],
 				],
@@ -695,7 +695,7 @@
 						"failed",
 						2000,
 						"rate_limited",
-						"Today's free usage limit for the model is used up. It resets in about 9 hours; until then an administrator can choose another model in Foreman Settings.",
+						"Today's free usage limit for the model is used up. It resets in about 9 hours; until then an administrator can choose another model in Dockethand Settings.",
 						false,
 					],
 				],
@@ -815,7 +815,7 @@
 						"failed",
 						1500,
 						"internal",
-						"Foreman hit an unexpected error and stopped. Try again.",
+						"Dockethand hit an unexpected error and stopped. Try again.",
 						true,
 					],
 				],
@@ -854,7 +854,7 @@
 			send: {
 				response: reject(
 					"session_closed",
-					"Foreman's settings have changed since this conversation began. Start a new one to continue."
+					"Dockethand's settings have changed since this conversation began. Start a new one to continue."
 				),
 			},
 		},
@@ -923,7 +923,7 @@
 				error: {
 					code: "not_draft",
 					message:
-						"The draft has been changed since Foreman created it, so Foreman won't delete it. Delete it in ERPNext if you no longer need it.",
+						"The draft has been changed since Dockethand created it, so Dockethand won't delete it. Delete it in ERPNext if you no longer need it.",
 				},
 				action: { ...PO_EXECUTED, can_discard_draft: false },
 			},
@@ -1007,14 +1007,14 @@
 		doc: {},
 		get_title: () => "Harbour Warehouse",
 	};
-	frappe.boot.foreman.configured = sc.configured !== false;
+	frappe.boot.dockethand.configured = sc.configured !== false;
 
 	try {
-		localStorage.removeItem(`foreman:session:${USER}`);
-		if (sc.stored) localStorage.setItem(`foreman:session:${USER}`, SESSION);
+		localStorage.removeItem(`dockethand:session:${USER}`);
+		if (sc.stored) localStorage.setItem(`dockethand:session:${USER}`, SESSION);
 		// "Wide" is the drawer dragged to its widest.
-		if (params.get("wide") === "1") localStorage.setItem(`foreman:width:${USER}`, "640");
-		else localStorage.removeItem(`foreman:width:${USER}`);
+		if (params.get("wide") === "1") localStorage.setItem(`dockethand:width:${USER}`, "640");
+		else localStorage.removeItem(`dockethand:width:${USER}`);
 	} catch (error) {
 		console.warn(error);
 	}
@@ -1042,7 +1042,7 @@
 				if (!plan)
 					return reject(
 						"busy",
-						"Foreman is still working on your last message. Wait for it, or press Stop."
+						"Dockethand is still working on your last message. Wait for it, or press Stop."
 					);
 				if (plan.steps) {
 					const turn = plan.turn || T;
@@ -1078,7 +1078,7 @@
 			case "stop_turn": {
 				const text = sc.on_stop || partial;
 				setTimeout(() => {
-					H.handlers.foreman_event.forEach((h) =>
+					H.handlers.dockethand_event.forEach((h) =>
 						h({
 							v: 1,
 							session: SESSION,
@@ -1118,7 +1118,7 @@
 
 	H.start = function () {
 		if (sc.closed) return;
-		foreman.panel.open();
+		dockethand.panel.open();
 		if (sc.ask) setTimeout(() => type_and_send(sc.ask), H.delay(sc.stored ? 600 : 300));
 		if (sc.stop_at) {
 			setTimeout(() => {

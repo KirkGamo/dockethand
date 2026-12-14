@@ -41,14 +41,14 @@ def api(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa
 
 	def get_all(doctype: str, **kwargs: Any) -> list[Any]:
 		fake.queries.append((doctype, kwargs))
-		if doctype == "Foreman Chat Session":
+		if doctype == "Dockethand Chat Session":
 			start = kwargs["limit_start"]
 			return fake.sessions[start : start + kwargs["limit_page_length"]]
 		return list(fake.actions)
 
 	fake.get_all = get_all
-	module = importlib.import_module("foreman.api")
-	monkeypatch.setattr(module, "_require_foreman_user", lambda: None)
+	module = importlib.import_module("dockethand.api")
+	monkeypatch.setattr(module, "_require_dockethand_user", lambda: None)
 	monkeypatch.setattr(module, "from_db", lambda value: value)
 	config = types.SimpleNamespace(
 		provider="gemini", model="m", limits=types.SimpleNamespace(max_session_turns=40)
@@ -63,7 +63,7 @@ def test_only_the_callers_sessions_are_asked_for_newest_first(api: Any) -> None:
 	fake.sessions = [session_row("ses_a", last_message_at=NOW)]
 	answer = api.list_sessions()
 	doctype, query = fake.queries[0]
-	assert doctype == "Foreman Chat Session"
+	assert doctype == "Dockethand Chat Session"
 	assert query["filters"] == {"user": USER}
 	assert query["order_by"] == "last_message_at desc, name desc"
 	assert answer["ok"] is True
@@ -129,4 +129,4 @@ def test_closed_conversations_say_why_and_offer_no_sign_off(api: Any) -> None:
 def test_no_sessions_reads_no_actions(api: Any) -> None:
 	fake = api.frappe
 	assert api.list_sessions() == {"ok": True, "sessions": [], "more": False}
-	assert [doctype for doctype, _ in fake.queries] == ["Foreman Chat Session"]
+	assert [doctype for doctype, _ in fake.queries] == ["Dockethand Chat Session"]

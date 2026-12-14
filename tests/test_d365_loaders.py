@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from foreman.demo.d365.csvfile import ExportError, read_export
-from foreman.demo.d365.entities import CUSTOMERS, ENTITIES, PRODUCTS, VENDORS, Address, read_entity
-from foreman.demo.d365.mapping import SAMPLE_MAPPING, SAMPLES, MappingError, load_mapping, read_mapping
-from foreman.demo.d365.report import (
+from dockethand.demo.d365.csvfile import ExportError, read_export
+from dockethand.demo.d365.entities import CUSTOMERS, ENTITIES, PRODUCTS, VENDORS, Address, read_entity
+from dockethand.demo.d365.mapping import SAMPLE_MAPPING, SAMPLES, MappingError, load_mapping, read_mapping
+from dockethand.demo.d365.report import (
 	CREATE,
 	REJECT,
 	UNCHANGED,

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from foreman.demo.manifest import age_in_days, doctypes_to_clear, dump_manifest, load_manifest
+from dockethand.demo.manifest import age_in_days, doctypes_to_clear, dump_manifest, load_manifest
 
 
 def test_manifest_round_trips() -> None:
@@ -12,8 +12,8 @@ def test_manifest_round_trips() -> None:
 
 def test_only_doctype_tables_newer_than_the_snapshot_are_cleared() -> None:
 	snapshot = {"tabItem", "tabBOM", "__Auth"}
-	current = ["tabItem", "tabBOM", "__Auth", "tabReset Probe", "__new_internal", "tabForeman Session"]
-	assert doctypes_to_clear(current, snapshot) == ["Foreman Session", "Reset Probe"]
+	current = ["tabItem", "tabBOM", "__Auth", "tabReset Probe", "__new_internal", "tabDockethand Session"]
+	assert doctypes_to_clear(current, snapshot) == ["Dockethand Session", "Reset Probe"]
 	assert doctypes_to_clear(sorted(snapshot), snapshot) == []
 
 

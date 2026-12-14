@@ -2,8 +2,8 @@
 
 import pytest
 
-from foreman.agent.llm import LLMRateLimited, LLMUnavailable
-from foreman.agent.retry import with_retries
+from dockethand.agent.llm import LLMRateLimited, LLMUnavailable
+from dockethand.agent.retry import with_retries
 
 
 class Attempts:

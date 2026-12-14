@@ -1,5 +1,5 @@
 [project]
-name = "foreman"
+name = "dockethand"
 authors = [
     { name = "Kirk Gamo", email = "kirkgamo@gmail.com" }
 ]

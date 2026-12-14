@@ -5,8 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import * as turns from "../../foreman/public/js/foreman/turns.js";
-import { make_client } from "../../foreman/public/js/foreman/client.js";
+import * as turns from "../../dockethand/public/js/dockethand/turns.js";
+import { make_client } from "../../dockethand/public/js/dockethand/client.js";
 import {
 	cell_view,
 	docket_labels,
@@ -18,7 +18,7 @@ import {
 	lost_answer_text,
 	readable_date,
 	receipt_chip,
-} from "../../foreman/public/js/foreman/docket.js";
+} from "../../dockethand/public/js/dockethand/docket.js";
 
 const S = "ses_aaaaaaaaaaaaaaaa";
 const T = "turn_bbbbbbbbbbbbbbbb";

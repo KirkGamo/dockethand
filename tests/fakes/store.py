@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from foreman.agent.llm import Message
-from foreman.agent.loop import ActionOutcome, MessageMeta, ToolLogEntry, TurnResult
+from dockethand.agent.llm import Message
+from dockethand.agent.loop import ActionOutcome, MessageMeta, ToolLogEntry, TurnResult
 
 
 class FakeClock:

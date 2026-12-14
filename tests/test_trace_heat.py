@@ -1,4 +1,4 @@
-"""trace_heat: the arithmetic in `foreman.tools.tracing`, and the handler against a stand-in `frappe`
+"""trace_heat: the arithmetic in `dockethand.tools.tracing`, and the handler against a stand-in `frappe`
 holding the recalled heat's movements as the demo seeds them."""
 
 import importlib
@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from foreman.agent.tooling import ToolError
-from foreman.tools import tracing
-from foreman.tools.inputs import TraceHeatInput
+from dockethand.agent.tooling import ToolError
+from dockethand.tools import tracing
+from dockethand.tools.inputs import TraceHeatInput
 from tests.test_domain_handlers import Meta, _conditions, _ctx, _matches
 
 YARD, WIP = "Raw Steel Yard - TRS", "Fabrication WIP - TRS"
@@ -340,7 +340,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	frappe.readable = set(ALL)
 	frappe._ = lambda text, *args, **kwargs: text
 	frappe.local = SimpleNamespace(
-		foreman_config=SimpleNamespace(allowed_doctypes=dict.fromkeys(ALL), allowed_reports=set())
+		dockethand_config=SimpleNamespace(allowed_doctypes=dict.fromkeys(ALL), allowed_reports=set())
 	)
 	frappe.PermissionError = type("PermissionError", (Exception,), {})
 	frappe.DoesNotExistError = type("DoesNotExistError", (Exception,), {})
@@ -376,7 +376,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	frappe.model = model
 	for name, module in (("frappe", frappe), ("frappe.utils", utils), ("frappe.model", model)):
 		monkeypatch.setitem(sys.modules, name, module)
-	modules = ("foreman.settings", "foreman.tools.base", "foreman.tools.heats")
+	modules = ("dockethand.settings", "dockethand.tools.base", "dockethand.tools.heats")
 	for name in modules:
 		monkeypatch.delitem(sys.modules, name, raising=False)
 	yield frappe
@@ -385,7 +385,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 
 
 def _trace(**given: str):
-	handler = importlib.import_module("foreman.tools.heats").trace_heat
+	handler = importlib.import_module("dockethand.tools.heats").trace_heat
 	return handler(TraceHeatInput(**given), _ctx())
 
 
@@ -450,8 +450,8 @@ def test_a_user_without_batch_read_is_refused(fake: types.ModuleType) -> None:
 
 
 def test_batch_off_the_allowlist_is_refused(fake: types.ModuleType) -> None:
-	del fake.local.foreman_config.allowed_doctypes["Batch"]
-	with pytest.raises(ToolError, match="not a record type Foreman can read"):
+	del fake.local.dockethand_config.allowed_doctypes["Batch"]
+	with pytest.raises(ToolError, match="not a record type Dockethand can read"):
 		_trace(heat=HEAT)
 
 
@@ -508,7 +508,7 @@ def test_without_delivery_note_read_the_deliveries_are_left_out_and_said_so(fake
 
 
 def _heats_module() -> types.ModuleType:
-	return importlib.import_module("foreman.tools.heats")
+	return importlib.import_module("dockethand.tools.heats")
 
 
 def test_a_heat_with_too_many_movements_takes_its_stock_from_the_batch(

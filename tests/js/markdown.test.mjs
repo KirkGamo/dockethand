@@ -12,7 +12,7 @@ import {
 	MARKDOWN_LIMIT,
 	OUTPUT_TAGS,
 	TABLE_PREVIEW_ROWS,
-} from "../../foreman/public/js/foreman/markdown.js";
+} from "../../dockethand/public/js/dockethand/markdown.js";
 
 const render = (text, options = {}) => render_markdown(text, { id_prefix: "t", ...options });
 

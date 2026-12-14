@@ -4,10 +4,10 @@ from datetime import date, timedelta
 
 import pytest
 
-from foreman.demo import plan as P
-from foreman.demo.data import heats as data
-from foreman.demo.data import items
-from foreman.demo.heats import plan_heats
+from dockethand.demo import plan as P
+from dockethand.demo.data import heats as data
+from dockethand.demo.data import items
+from dockethand.demo.heats import plan_heats
 
 TODAY = date(2026, 12, 10)
 # Seed days across more than a year: the heat a receipt brings in must not depend on the day.

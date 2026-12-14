@@ -14,7 +14,7 @@ import {
 	merge_rows,
 	row_markers,
 	row_title,
-} from "../../foreman/public/js/foreman/sessions.js";
+} from "../../dockethand/public/js/dockethand/sessions.js";
 
 const ZONE = "Pacific/Auckland";
 // 10 Dec 2026, 3:00 pm in Auckland (UTC+13).

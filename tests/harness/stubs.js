@@ -34,7 +34,7 @@
 		});
 
 	window.frappe = {
-		boot: { foreman: { enabled: true, configured: true, user_name: "Hana Kereama" } },
+		boot: { dockethand: { enabled: true, configured: true, user_name: "Hana Kereama" } },
 		session: { user: "hana@tasmanridge.example" },
 		provide(path) {
 			let node = window;
@@ -58,7 +58,7 @@
 		call(options) {
 			H.calls.push({ method: options.method, type: options.type, args: options.args });
 			console.info("[harness] call", options.method, options.args);
-			const reply = H.answer(options.method.replace("foreman.api.", ""), options.args || {});
+			const reply = H.answer(options.method.replace("dockethand.api.", ""), options.args || {});
 			return new Promise((resolve, reject) => {
 				setTimeout(
 					() =>
@@ -71,11 +71,11 @@
 		},
 	};
 
-	window.foreman = {
+	window.dockethand = {
 		set_launcher_state() {
 			const button = document.getElementById("launcher");
-			if (button && foreman.panel)
-				button.setAttribute("aria-expanded", String(foreman.panel.is_open()));
+			if (button && dockethand.panel)
+				button.setAttribute("aria-expanded", String(dockethand.panel.is_open()));
 		},
 		launcher_for_focus: () => document.getElementById("launcher"),
 	};
@@ -84,7 +84,7 @@
 
 	H.emit = function (event) {
 		console.info("[harness] event", event.seq, event.type);
-		(H.handlers.foreman_event || []).forEach((handler) => handler(event));
+		(H.handlers.dockethand_event || []).forEach((handler) => handler(event));
 	};
 
 	// Replay a list of [delay_ms, event] pairs; `until` stops early to freeze a state.

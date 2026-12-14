@@ -3,9 +3,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from foreman.demo import plan as P
-from foreman.demo.data import history, items, parties, projects
-from foreman.demo.helpers import HISTORY_DAYS
+from dockethand.demo import plan as P
+from dockethand.demo.data import history, items, parties, projects
+from dockethand.demo.helpers import HISTORY_DAYS
 
 TODAY = date(2026, 12, 10)
 # Every weekday and weekend over more than a year, so month ends, the 20th and weekends all come up.

@@ -1,4 +1,4 @@
-// A smoke test of Foreman in a real browser against the running demo site, in replay mode.
+// A smoke test of Dockethand in a real browser against the running demo site, in replay mode.
 //
 // Opt-in and never run in CI. Replay answers from the committed script, so it makes no model call;
 // the tools still run against the site. It turns replay on for the run and puts it back as it was.
@@ -6,8 +6,8 @@
 //     cd tests/smoke && npm ci && node smoke.mjs
 //
 // The demo users' password comes from DEMO_USER_PASSWORD, or else from the backend container's
-// environment. It is never printed. FOREMAN_URL (default http://foreman.localhost:8080) and
-// FOREMAN_SMOKE_BROWSER (an installed Chrome or Edge, tried in that order) may be set.
+// environment. It is never printed. DOCKETHAND_URL (default http://dockethand.localhost:8080) and
+// DOCKETHAND_SMOKE_BROWSER (an installed Chrome or Edge, tried in that order) may be set.
 // Each step prints one PASS or FAIL line; the run stops at the first failure and exits 1.
 
 import { execFileSync } from "node:child_process";
@@ -17,8 +17,8 @@ import { chromium } from "playwright-core";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const COMPOSE = resolve(ROOT, "docker", "compose.yaml");
-const SITE = "foreman.localhost";
-const BASE = (process.env.FOREMAN_URL || "http://foreman.localhost:8080").replace(/\/$/, "");
+const SITE = "dockethand.localhost";
+const BASE = (process.env.DOCKETHAND_URL || "http://dockethand.localhost:8080").replace(/\/$/, "");
 const DOMAIN = "tasmanridge.example.com";
 const SUPERVISOR = `sione.tupou@${DOMAIN}`;
 const PROJECTS = `kiri.hemara@${DOMAIN}`;
@@ -32,7 +32,7 @@ const REQUEST = "Raise a material request for those shortages against the Harbou
 const RECEIVABLES = "Who owes us money more than 30 days overdue? Draft reminders.";
 
 // What the seeded demo data and the replay script make the answers say. Change these together with
-// foreman/demo/data/ or the replay script, never on their own.
+// dockethand/demo/data/ or the replay script, never on their own.
 const SEEDED = {
 	stock_warehouse: "Raw Steel Yard", // prompt 1: where the 310UB40 is
 	stock_metres: "56.4", // prompt 1: how much of it
@@ -51,10 +51,10 @@ function bench(...args) {
 }
 
 function replay_is_on() {
-	const status = bench("foreman-replay", "status");
+	const status = bench("dockethand-replay", "status");
 	if (/Replay is on\b/.test(status)) return true;
 	if (/Replay is off\b/.test(status)) return false;
-	throw new Error("foreman-replay status said neither on nor off");
+	throw new Error("dockethand-replay status said neither on nor off");
 }
 
 // Whether this run turned replay on and so must turn it off again: null until known.
@@ -63,7 +63,7 @@ let turned_on = null;
 function put_replay_back() {
 	if (turned_on !== true) return true;
 	try {
-		bench("foreman-replay", "off");
+		bench("dockethand-replay", "off");
 		turned_on = false;
 		console.log("PASS replay turned back off");
 		return true;
@@ -97,7 +97,7 @@ function password() {
 }
 
 async function launch() {
-	const wanted = process.env.FOREMAN_SMOKE_BROWSER;
+	const wanted = process.env.DOCKETHAND_SMOKE_BROWSER;
 	const channels = wanted ? [wanted] : ["chrome", "msedge"];
 	let last;
 	for (const channel of channels) {
@@ -144,7 +144,7 @@ async function sign_in(browser, user, secret) {
 
 async function open_desk(page, path) {
 	await page.goto(path);
-	await page.waitForFunction(() => window.frappe && frappe.boot && window.foreman);
+	await page.waitForFunction(() => window.frappe && frappe.boot && window.dockethand);
 }
 
 async function open_panel(page) {
@@ -224,7 +224,7 @@ async function main() {
 			if (!was_on) {
 				// Set first, so an interrupt during the switch still turns it off again.
 				turned_on = true;
-				bench("foreman-replay", "on");
+				bench("dockethand-replay", "on");
 			}
 			expect(replay_is_on(), "replay did not turn on");
 			return was_on ? "it was already on" : "it was off";
@@ -291,7 +291,7 @@ async function main() {
 			return `${after} material requests, as before`;
 		});
 		await step("the full page lists the conversation", async () => {
-			await kiri.page.goto("/desk/foreman");
+			await kiri.page.goto("/desk/dockethand");
 			const row = kiri.page
 				.locator(".fm-page .fm-session", {
 					hasText: SEEDED.short_project,

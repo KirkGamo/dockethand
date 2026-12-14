@@ -1,4 +1,4 @@
-"""The usage dashboard's figures (foreman/usage_figures.py) and how the dashboard is wired."""
+"""The usage dashboard's figures (dockethand/usage_figures.py) and how the dashboard is wired."""
 
 import ast
 import json
@@ -6,10 +6,10 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from foreman import cost
-from foreman import usage_figures as figures
+from dockethand import cost
+from dockethand import usage_figures as figures
 
-ROOT = Path(__file__).resolve().parent.parent / "foreman"
+ROOT = Path(__file__).resolve().parent.parent / "dockethand"
 NOW = datetime(2026, 12, 10, 12, 0)
 TODAY = NOW.date()
 
@@ -195,7 +195,7 @@ def test_old_turns_take_their_answerer_from_the_conversation():
 
 def test_the_patch_is_registered_after_the_model_sync():
 	patches = (ROOT / "patches.txt").read_text(encoding="utf-8")
-	assert patches.index("[post_model_sync]") < patches.index("foreman.patches.set_turn_answered_by")
+	assert patches.index("[post_model_sync]") < patches.index("dockethand.patches.set_turn_answered_by")
 	assert (ROOT / "patches" / "set_turn_answered_by.py").is_file()
 
 
@@ -220,10 +220,10 @@ def test_every_card_method_and_the_chart_source_check_the_caller_is_a_manager():
 
 def test_the_cost_card_names_its_currency_and_is_not_a_currency_card():
 	source = (ROOT / "usage.py").read_text(encoding="utf-8")
-	assert 'COST_CARD_METHOD = "foreman.usage.estimated_cost"' in source
+	assert 'COST_CARD_METHOD = "dockethand.usage.estimated_cost"' in source
 	assert _whitelisted(_functions(ROOT / "usage.py")["estimated_cost"])
 	assert 'return f"Cost estimate ({currency or cost.Prices.currency})"' in source
-	settings = (ROOT / "foreman" / "doctype" / "foreman_settings" / "foreman_settings.py").read_text(
+	settings = (ROOT / "dockethand" / "doctype" / "dockethand_settings" / "dockethand_settings.py").read_text(
 		encoding="utf-8"
 	)
 	assert "relabel_cost_card(self.cost_currency or Prices.currency)" in settings
@@ -235,16 +235,16 @@ def test_the_cards_and_charts_share_one_window():
 
 
 def test_the_chart_source_ships_with_the_module():
-	folder = ROOT / "foreman" / "dashboard_chart_source" / "foreman_usage"
-	source = json.loads((folder / "foreman_usage.json").read_text(encoding="utf-8"))
+	folder = ROOT / "dockethand" / "dashboard_chart_source" / "dockethand_usage"
+	source = json.loads((folder / "dockethand_usage.json").read_text(encoding="utf-8"))
 	assert (source["doctype"], source["name"], source["module"]) == (
 		"Dashboard Chart Source",
-		"Foreman usage",
-		"Foreman",
+		"Dockethand usage",
+		"Dockethand",
 	)
-	script = (folder / "foreman_usage.js").read_text(encoding="utf-8")
-	assert 'frappe.dashboards.chart_sources["Foreman usage"]' in script
-	assert 'method: "foreman.usage.get_chart"' in script
+	script = (folder / "dockethand_usage.js").read_text(encoding="utf-8")
+	assert 'frappe.dashboards.chart_sources["Dockethand usage"]' in script
+	assert 'method: "dockethand.usage.get_chart"' in script
 	assert (folder / "__init__.py").is_file()
 	assert (folder.parent / "__init__.py").is_file()
 

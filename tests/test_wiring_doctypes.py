@@ -1,11 +1,11 @@
-"""The Foreman doctypes must never render stored user or model text as HTML in Desk."""
+"""The Dockethand doctypes must never render stored user or model text as HTML in Desk."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-DOCTYPES = Path(__file__).resolve().parent.parent / "foreman" / "foreman" / "doctype"
+DOCTYPES = Path(__file__).resolve().parent.parent / "dockethand" / "dockethand" / "doctype"
 
 # Desk renders these through the Data formatter, which outputs the value as HTML. Only server-side
 # sanitising keeps them safe, so none may switch it off, and the log doctypes do not use them at all.
@@ -13,11 +13,11 @@ UNESCAPED = {"Small Text", "Text", "Long Text", "Text Editor", "HTML Editor", "M
 # The Code formatter escapes on display; Data is escaped in list and report view and sanitised on save.
 ESCAPED = {"Code"}
 LOG_DOCTYPES = {
-	"Foreman Chat Session",
-	"Foreman Chat Turn",
-	"Foreman Chat Message",
-	"Foreman Action",
-	"Foreman Tool Log",
+	"Dockethand Chat Session",
+	"Dockethand Chat Turn",
+	"Dockethand Chat Message",
+	"Dockethand Action",
+	"Dockethand Tool Log",
 }
 
 
@@ -42,10 +42,10 @@ def test_all_eight_doctypes_are_present():
 @pytest.mark.parametrize(
 	("doctype", "fieldname"),
 	[
-		("Foreman Chat Turn", "user_text"),
-		("Foreman Chat Turn", "answer_text"),
-		("Foreman Chat Message", "payload"),
-		("Foreman Chat Session", "system_prompt"),
+		("Dockethand Chat Turn", "user_text"),
+		("Dockethand Chat Turn", "answer_text"),
+		("Dockethand Chat Message", "payload"),
+		("Dockethand Chat Session", "system_prompt"),
 	],
 )
 def test_stored_text_fields_are_code(doctype, fieldname):
@@ -83,7 +83,7 @@ def test_code_fields_are_not_indexed():
 
 
 def test_system_prompt_is_readable_by_system_manager_only():
-	session = load_doctypes()["Foreman Chat Session"]
+	session = load_doctypes()["Dockethand Chat Session"]
 	field = next(f for f in session["fields"] if f["fieldname"] == "system_prompt")
 	assert field["permlevel"] == 1
 	level_one = [p for p in session["permissions"] if p.get("permlevel") == 1]

@@ -11,28 +11,28 @@ from typing import Any
 
 import pytest
 
-from foreman.agent import actions
-from foreman.agent.actions import Caps
-from foreman.agent.tooling import ToolContext, ToolError, UserContext
+from dockethand.agent import actions
+from dockethand.agent.actions import Caps
+from dockethand.agent.tooling import ToolContext, ToolError, UserContext
 
 MODULES = (
-	"foreman.tools.writes",
-	"foreman.tools.base",
-	"foreman.store",
-	"foreman.settings",
-	"foreman.access",
-	"foreman.times",
-	"foreman.realtime",
-	"foreman.api",
-	"foreman.context",
-	"foreman.tools.registry",
-	"foreman.tools.manufacturing",
-	"foreman.tools.projects",
-	"foreman.tools.purchasing",
-	"foreman.tools.receivables",
-	"foreman.tools.records",
-	"foreman.tools.reports",
-	"foreman.tools.stock",
+	"dockethand.tools.writes",
+	"dockethand.tools.base",
+	"dockethand.store",
+	"dockethand.settings",
+	"dockethand.access",
+	"dockethand.times",
+	"dockethand.realtime",
+	"dockethand.api",
+	"dockethand.context",
+	"dockethand.tools.registry",
+	"dockethand.tools.manufacturing",
+	"dockethand.tools.projects",
+	"dockethand.tools.purchasing",
+	"dockethand.tools.receivables",
+	"dockethand.tools.records",
+	"dockethand.tools.reports",
+	"dockethand.tools.stock",
 )
 
 
@@ -69,7 +69,7 @@ def fake_frappe(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	fake.permitted: set[str] = set()
 	fake.has_permission = lambda doctype, ptype="read", **kwargs: doctype in fake.permitted
 	fake.local = SimpleNamespace(
-		foreman_config=SimpleNamespace(
+		dockethand_config=SimpleNamespace(
 			allowed_doctypes={
 				name: SimpleNamespace(allow_create=name != "Sales Invoice") for name in fake.allowed
 			}
@@ -150,11 +150,11 @@ def ctx() -> ToolContext:
 
 
 def writes() -> types.ModuleType:
-	return importlib.import_module("foreman.tools.writes")
+	return importlib.import_module("dockethand.tools.writes")
 
 
 def order_input() -> Any:
-	from foreman.tools.inputs import ProposePurchaseOrderInput
+	from dockethand.tools.inputs import ProposePurchaseOrderInput
 
 	return ProposePurchaseOrderInput.model_validate(
 		{"supplier": "Pacific Fasteners Ltd", "lines": [{"item": "FAS-M20-60", "quantity": 2000}]}
@@ -175,12 +175,12 @@ def test_a_doctype_off_the_hard_list_is_refused_whatever_the_settings_say(stub: 
 	assert raised.value.refusal == "allowlist"
 
 
-def test_a_doctype_the_settings_do_not_let_foreman_create_is_refused(stub: types.ModuleType) -> None:
+def test_a_doctype_the_settings_do_not_let_dockethand_create_is_refused(stub: types.ModuleType) -> None:
 	stub.permitted = {"Purchase Order"}
-	stub.local.foreman_config.allowed_doctypes["Purchase Order"] = SimpleNamespace(allow_create=False)
+	stub.local.dockethand_config.allowed_doctypes["Purchase Order"] = SimpleNamespace(allow_create=False)
 	with pytest.raises(ToolError, match="not allowed to create"):
 		writes().require_create("Purchase Order", "purchase orders")
-	del stub.local.foreman_config.allowed_doctypes["Purchase Order"]
+	del stub.local.dockethand_config.allowed_doctypes["Purchase Order"]
 	with pytest.raises(ToolError, match="not allowed to create"):
 		writes().require_create("Purchase Order", "purchase orders")
 
@@ -223,7 +223,7 @@ def test_the_dry_run_is_rolled_back_and_its_side_effects_dropped_even_when_erpne
 	monkeypatch.setattr(module, "write", refuse)
 	with pytest.raises(stub.ValidationError):
 		module.dry_run(draft(module))
-	assert stub.db.calls == [("savepoint", "foreman_proposal"), ("rollback", "foreman_proposal")]
+	assert stub.db.calls == [("savepoint", "dockethand_proposal"), ("rollback", "dockethand_proposal")]
 	assert stub.effects == ["capture", "discard"]
 
 
@@ -240,11 +240,11 @@ def test_the_dry_run_names_the_preview_so_no_naming_series_is_touched(stub: type
 	stub.get_doc = lambda values: Doc()
 	stub.generate_hash = lambda length=10: "abc123"
 	module.dry_run(draft(module))
-	assert inserted["set_name"] == "foreman-preview-abc123"
+	assert inserted["set_name"] == "dockethand-preview-abc123"
 
 
 def stored(module: types.ModuleType, shown: Any, **row: Any) -> SimpleNamespace:
-	from foreman.codec import dumps
+	from dockethand.codec import dumps
 
 	payload = {"tool": "propose_purchase_order", "input": {}, **shown.saved(), "check": {"totals": 7176}}
 	values = {
@@ -257,7 +257,7 @@ def stored(module: types.ModuleType, shown: Any, **row: Any) -> SimpleNamespace:
 
 class Registry:
 	def get(self, name: str) -> Any:
-		from foreman.tools.inputs import ProposePurchaseOrderInput
+		from dockethand.tools.inputs import ProposePurchaseOrderInput
 
 		return SimpleNamespace(
 			input_model=SimpleNamespace(model_validate=lambda data: ProposePurchaseOrderInput)
@@ -395,9 +395,9 @@ def test_the_expiry_sweep_never_marks_a_signed_off_proposal_expired(stub: types.
 	}
 	signed = {**pending, "status": "Executed", "result_doctype": "Purchase Order", "result_name": "PO-1"}
 	stub.db = LockingDb(pending, signed)
-	stub.get_all = lambda doctype, **kwargs: [] if doctype == "Foreman Chat Turn" else [Row(**pending)]
+	stub.get_all = lambda doctype, **kwargs: [] if doctype == "Dockethand Chat Turn" else [Row(**pending)]
 	stub.get_meta = lambda doctype: SimpleNamespace(is_submittable=True)
-	store = importlib.import_module("foreman.store")
+	store = importlib.import_module("dockethand.store")
 	outcomes = store.FrappeStore(live=None).take_action_outcomes("ses_1", "turn_2")
 	assert {"status": "Expired"} not in stub.db.writes
 	assert [outcome.status for outcome in outcomes] == ["executed"]
@@ -413,8 +413,8 @@ def test_a_second_sign_off_answers_from_the_locked_row_not_a_stale_read(
 	signed = {**pending, "status": "Executed", "result_name": "PO-1"}
 	stub.db = LockingDb(pending, signed)
 	stub.get_doc = lambda *args, **kwargs: pytest.fail("read the action without its lock")
-	api = importlib.import_module("foreman.api")
-	monkeypatch.setattr(api, "_require_foreman_user", lambda: None)
+	api = importlib.import_module("dockethand.api")
+	monkeypatch.setattr(api, "_require_dockethand_user", lambda: None)
 	monkeypatch.setattr(api, "action_dict", lambda row: {"status": row.status, "name": row.result_name})
 	monkeypatch.setattr(api.writes, "execute", lambda *args: pytest.fail("wrote a second draft"))
 	answer = api.confirm_action(action="act_1")
@@ -433,7 +433,7 @@ def test_different_totals_after_the_insert_are_rolled_back(
 	monkeypatch.setattr(module, "digest", lambda doc: {"totals": 7200})
 	with pytest.raises(module.Changed, match="works this document out differently"):
 		module.execute(row, ctx(), Registry())
-	assert stub.db.calls == [("savepoint", "foreman_write"), ("rollback", "foreman_write")]
+	assert stub.db.calls == [("savepoint", "dockethand_write"), ("rollback", "dockethand_write")]
 	assert stub.effects == ["capture", "discard"]
 
 
@@ -455,7 +455,7 @@ def test_a_matching_sign_off_writes_once_and_keeps_the_insert(
 	doc = module.execute(row, ctx(), Registry())
 	assert doc.name == "PUR-ORD-2026-00041"
 	assert written == [False]
-	assert stub.db.calls == [("savepoint", "foreman_write"), ("release", "foreman_write")]
+	assert stub.db.calls == [("savepoint", "dockethand_write"), ("release", "dockethand_write")]
 
 
 YARD, STORE, SITE = "Raw Steel Yard - TRS", "Consumables Store - TRS", "Harbour Site Store - TRS"
@@ -509,7 +509,7 @@ def request_tool(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> typ
 
 
 def request_input(*lines: tuple[str, float]) -> Any:
-	from foreman.tools.inputs import ProposeMaterialRequestInput
+	from dockethand.tools.inputs import ProposeMaterialRequestInput
 
 	return ProposeMaterialRequestInput.model_validate(
 		{

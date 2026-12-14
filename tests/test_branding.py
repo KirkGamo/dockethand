@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-IMAGES = Path(__file__).resolve().parents[1] / "foreman" / "public" / "images"
+IMAGES = Path(__file__).resolve().parents[1] / "dockethand" / "public" / "images"
 WORDMARK = IMAGES / "tasman-ridge-wordmark.svg"
 MARK = IMAGES / "tasman-ridge-mark.svg"
 BRAND_COLOURS = {"#27313B", "#F2C230", "#EEF1F4", "#5B6B7A"}
@@ -24,11 +24,11 @@ def test_the_logos_are_labelled_for_screen_readers(image: Path) -> None:
 	assert 'aria-label="Tasman Ridge Structures"' in svg
 
 
-def test_the_foreman_mark_uses_only_the_brand_colours_and_is_square() -> None:
-	svg = (IMAGES / "foreman-mark.svg").read_text(encoding="utf-8")
+def test_the_dockethand_mark_uses_only_the_brand_colours_and_is_square() -> None:
+	svg = (IMAGES / "dockethand-mark.svg").read_text(encoding="utf-8")
 	colours = {colour.upper() for colour in re.findall(r"#[0-9A-Fa-f]{6}\b", svg)}
 	assert colours and colours <= BRAND_COLOURS
-	assert 'role="img"' in svg and 'aria-label="Foreman"' in svg
+	assert 'role="img"' in svg and 'aria-label="Dockethand"' in svg
 	assert 'viewBox="0 0 48 48"' in svg
 
 

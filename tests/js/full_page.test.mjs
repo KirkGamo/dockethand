@@ -9,18 +9,18 @@ import {
 	on_route_session,
 	route_state,
 	url_for,
-} from "../../foreman/public/js/foreman/full_page.js";
+} from "../../dockethand/public/js/dockethand/full_page.js";
 
 const A = "ses_0123456789abcdef";
 const B = "ses_fedcba9876543210";
 
 test("the full page sends no page context, and its URL names the conversation", () => {
-	assert.deepEqual(route_state(["foreman", A], `/desk/foreman/${A}`), {
+	assert.deepEqual(route_state(["dockethand", A], `/desk/dockethand/${A}`), {
 		full_page: true,
 		route_session: A,
 		page: null,
 	});
-	assert.deepEqual(route_state(["foreman"], "/desk/foreman"), {
+	assert.deepEqual(route_state(["dockethand"], "/desk/dockethand"), {
 		full_page: true,
 		route_session: null,
 		page: null,
@@ -52,11 +52,11 @@ test("a URL without a conversation is brought back to the one on screen", () => 
 
 test("the URL follows the conversation on screen, and only when it differs", () => {
 	// A new conversation got its id.
-	assert.deepEqual(url_for({ route_session: null, session: A }), ["foreman", A]);
+	assert.deepEqual(url_for({ route_session: null, session: A }), ["dockethand", A]);
 	// "New conversation" on a conversation's URL.
-	assert.deepEqual(url_for({ route_session: A, session: null }), ["foreman"]);
+	assert.deepEqual(url_for({ route_session: A, session: null }), ["dockethand"]);
 	// A link that was not the user's goes back to what is still on screen.
-	assert.deepEqual(url_for({ route_session: B, session: A }), ["foreman", A]);
+	assert.deepEqual(url_for({ route_session: B, session: A }), ["dockethand", A]);
 	assert.equal(url_for({ route_session: A, session: A }), null);
 	assert.equal(url_for({ route_session: null, session: null }), null);
 	assert.equal(url_for({ route_session: undefined, session: null }), null);

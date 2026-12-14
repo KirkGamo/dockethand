@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from foreman.agent.tooling import (
+from dockethand.agent.tooling import (
 	DocRef,
 	ToolContext,
 	ToolContractError,

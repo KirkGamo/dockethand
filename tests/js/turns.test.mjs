@@ -4,12 +4,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import * as turns from "../../foreman/public/js/foreman/turns.js";
+import * as turns from "../../dockethand/public/js/dockethand/turns.js";
 import {
 	collapsed_line,
 	trace_entries,
 	last_route,
-} from "../../foreman/public/js/foreman/activity.js";
+} from "../../dockethand/public/js/dockethand/activity.js";
 
 const S = "ses_aaaaaaaaaaaaaaaa";
 const T = "turn_bbbbbbbbbbbbbbbb";
@@ -287,12 +287,12 @@ test("stopped keeps the partial text and says nothing was changed", () => {
 	assert.deepEqual(view, {
 		tone: "quiet",
 		icon: "minus-circle",
-		message: "Stopped. Nothing was changed. Foreman won't remember this answer.",
+		message: "Stopped. Nothing was changed. Dockethand won't remember this answer.",
 		retry: false,
 	});
 	assert.equal(
 		state.announcement,
-		"Stopped. Nothing was changed. Foreman won't remember this answer."
+		"Stopped. Nothing was changed. Dockethand won't remember this answer."
 	);
 });
 

@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = new URL("../../foreman/public/js/", import.meta.url);
+const ROOT = new URL("../../dockethand/public/js/", import.meta.url);
 
 function files(dir) {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -23,7 +23,7 @@ const ALLOWED = [
 	'v-html="html"',
 	// Icon.vue: a string from icons.js, chosen by name.
 	'v-html="markup"',
-	// PanelHeader.vue: the Foreman glyph from glyph.js.
+	// PanelHeader.vue: the Dockethand glyph from glyph.js.
 	'v-html="glyph"',
 ];
 
@@ -37,7 +37,7 @@ test("HTML is inserted only from the Markdown renderer and fixed icon strings", 
 		}
 	}
 	for (const [path, use] of found) {
-		const launcher = path.endsWith("foreman.bundle.js") && use.startsWith(".innerHTML");
+		const launcher = path.endsWith("dockethand.bundle.js") && use.startsWith(".innerHTML");
 		assert.ok(ALLOWED.includes(use) || launcher, `${use} in ${path}`);
 	}
 	assert.ok(found.some(([, use]) => use === 'v-html="html"'));
@@ -45,8 +45,8 @@ test("HTML is inserted only from the Markdown renderer and fixed icon strings", 
 
 test("the answer's HTML passes through DOMPurify after the renderer", () => {
 	const read = (path) => readFileSync(fileURLToPath(new URL(path, ROOT)), "utf8");
-	assert.match(read("foreman/components/Answer.vue"), /return sanitise\(\s*render_markdown\(/);
-	const sanitiser = read("foreman/sanitise.js");
+	assert.match(read("dockethand/components/Answer.vue"), /return sanitise\(\s*render_markdown\(/);
+	const sanitiser = read("dockethand/sanitise.js");
 	assert.match(sanitiser, /import DOMPurify from "dompurify"/);
 	assert.match(sanitiser, /ALLOWED_URI_REGEXP: DESK_HREF/);
 	const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));

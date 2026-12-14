@@ -8,13 +8,13 @@ import anthropic
 import httpx2
 import pytest
 
-from foreman.agent.anthropic_client import (
+from dockethand.agent.anthropic_client import (
 	FALLBACK_BETA,
 	MAX_OUTPUT_TOKENS,
 	AnthropicClient,
 	to_api_message,
 )
-from foreman.agent.llm import (
+from dockethand.agent.llm import (
 	AssistantTurn,
 	LLMNotConfigured,
 	LLMRateLimited,
@@ -25,9 +25,9 @@ from foreman.agent.llm import (
 	ToolResultBlock,
 	Usage,
 )
-from foreman.agent.loop import Limits, run_turn
-from foreman.agent.retry import WAIT_SLICE_SECONDS
-from foreman.agent.tooling import ToolRegistry, UserContext
+from dockethand.agent.loop import Limits, run_turn
+from dockethand.agent.retry import WAIT_SLICE_SECONDS
+from dockethand.agent.tooling import ToolRegistry, UserContext
 from tests.fakes.store import FakeClock, MemoryStore
 
 LOOP_USER = UserContext(
@@ -41,7 +41,7 @@ TOOLS = [
 	}
 ]
 USER = Message(
-	"user", (TextBlock("<foreman_context>\nnow: x\n</foreman_context>"), TextBlock("Stock of M20?"))
+	"user", (TextBlock("<dockethand_context>\nnow: x\n</dockethand_context>"), TextBlock("Stock of M20?"))
 )
 
 
@@ -186,7 +186,7 @@ def call(
 ) -> tuple[AssistantTurn, Calls]:
 	calls = calls or Calls()
 	reply = client.stream_turn(
-		system="You are Foreman.",
+		system="You are Dockethand.",
 		messages=messages,
 		tools=TOOLS,
 		on_text=calls.on_text,
@@ -205,7 +205,7 @@ def test_request_uses_adaptive_thinking_caching_and_fallbacks() -> None:
 	assert body["max_tokens"] == MAX_OUTPUT_TOKENS
 	assert body["stream"] is True
 	assert body["system"] == [
-		{"type": "text", "text": "You are Foreman.", "cache_control": {"type": "ephemeral"}}
+		{"type": "text", "text": "You are Dockethand.", "cache_control": {"type": "ephemeral"}}
 	]
 	assert body["tools"] == TOOLS
 	assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
@@ -216,7 +216,7 @@ def test_request_uses_adaptive_thinking_caching_and_fallbacks() -> None:
 		{
 			"role": "user",
 			"content": [
-				{"type": "text", "text": "<foreman_context>\nnow: x\n</foreman_context>"},
+				{"type": "text", "text": "<dockethand_context>\nnow: x\n</dockethand_context>"},
 				{"type": "text", "text": "Stock of M20?"},
 			],
 		}
@@ -399,7 +399,7 @@ def run_loop(client: AnthropicClient, store: MemoryStore, turn_id: str):
 		session_id="ses_1",
 		turn_id=turn_id,
 		user=LOOP_USER,
-		system="You are Foreman.",
+		system="You are Dockethand.",
 		user_text="Stock of M20?",
 		page=None,
 		llm=client,

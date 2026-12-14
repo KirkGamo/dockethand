@@ -1,4 +1,4 @@
-"""`foreman.install` against a stand-in for the frappe names it uses."""
+"""`dockethand.install` against a stand-in for the frappe names it uses."""
 
 import importlib
 import sys
@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
-from foreman import hooks
+from dockethand import hooks
 
 SETTINGS_MODULE = "frappe.core.doctype.system_settings.system_settings"
-SWITCH_OFF = "foreman.install.switch_off_frappe_mcp"
+SWITCH_OFF = "dockethand.install.switch_off_frappe_mcp"
 
 
 class FakeSite:
@@ -54,10 +54,10 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[types.ModuleType,
 	for depth in range(2, len(parts)):
 		monkeypatch.setitem(sys.modules, ".".join(parts[:depth]), types.ModuleType(".".join(parts[:depth])))
 	monkeypatch.setitem(sys.modules, SETTINGS_MODULE, settings_module)
-	monkeypatch.delitem(sys.modules, "foreman.install", raising=False)
-	module = importlib.import_module("foreman.install")
+	monkeypatch.delitem(sys.modules, "dockethand.install", raising=False)
+	module = importlib.import_module("dockethand.install")
 	yield module, site
-	sys.modules.pop("foreman.install", None)
+	sys.modules.pop("dockethand.install", None)
 
 
 def test_an_install_with_frappe_mcp_on_switches_it_off_and_says_so(
@@ -121,10 +121,10 @@ def _registered(hook: object) -> list[str]:
 
 
 def test_install_hook_registers_the_switch_and_nothing_runs_it_again() -> None:
-	assert _registered(hooks.after_install) == ["foreman.settings.ensure_defaults", SWITCH_OFF]
+	assert _registered(hooks.after_install) == ["dockethand.settings.ensure_defaults", SWITCH_OFF]
 	for name in ("after_migrate", "before_migrate", "after_sync", "after_app_install"):
 		assert SWITCH_OFF not in _registered(getattr(hooks, name, []))
 	# An administrator who turns it back on is not overruled on save or by a patch.
 	assert "System Settings" not in getattr(hooks, "doc_events", {})
-	patches = Path(__file__).resolve().parent.parent / "foreman" / "patches.txt"
+	patches = Path(__file__).resolve().parent.parent / "dockethand" / "patches.txt"
 	assert "mcp" not in patches.read_text(encoding="utf-8")

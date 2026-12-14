@@ -12,7 +12,7 @@ import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from foreman.agent.llm import (
+from dockethand.agent.llm import (
 	AssistantTurn,
 	LLMNotConfigured,
 	LLMRateLimited,
@@ -23,7 +23,7 @@ from foreman.agent.llm import (
 	ToolResultBlock,
 	Usage,
 )
-from foreman.agent.openai_client import (
+from dockethand.agent.openai_client import (
 	GEMINI,
 	GENERIC,
 	OpenAICompatibleClient,
@@ -32,7 +32,7 @@ from foreman.agent.openai_client import (
 	strip_keywords,
 	to_api_messages,
 )
-from foreman.agent.tooling import ToolContext, ToolKind, ToolRegistry, ToolResult, ToolSpec, UserContext
+from dockethand.agent.tooling import ToolContext, ToolKind, ToolRegistry, ToolResult, ToolSpec, UserContext
 from tests.fakes.openai_server import KEY, MODEL, chunk, failure, sse, streamed
 
 URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
@@ -54,7 +54,9 @@ def stock(tool_input: StockInput, ctx: ToolContext) -> ToolResult:
 REGISTRY = ToolRegistry()
 REGISTRY.register(ToolSpec("get_stock", "Stock on hand.", StockInput, ToolKind.READ, "Checking stock", stock))
 TOOLS = REGISTRY.schemas()
-QUESTION = Message("user", (TextBlock("<foreman_context>\n</foreman_context>"), TextBlock("How many M20?")))
+QUESTION = Message(
+	"user", (TextBlock("<dockethand_context>\n</dockethand_context>"), TextBlock("How many M20?"))
+)
 
 
 class FakeTime:
@@ -132,7 +134,7 @@ def run(
 ) -> AssistantTurn:
 	calls = calls or Calls()
 	return client.stream_turn(
-		system="You are Foreman.",
+		system="You are Dockethand.",
 		messages=messages,
 		tools=TOOLS,
 		on_text=calls.on_text,
@@ -177,8 +179,8 @@ def test_request_body_headers_and_url() -> None:
 	]
 	assert body["model"] == "gemini-3.5-flash-lite"
 	assert body["messages"] == [
-		{"role": "system", "content": "You are Foreman."},
-		{"role": "user", "content": "<foreman_context>\n</foreman_context>\n\nHow many M20?"},
+		{"role": "system", "content": "You are Dockethand."},
+		{"role": "user", "content": "<dockethand_context>\n</dockethand_context>\n\nHow many M20?"},
 	]
 	assert body["stream"] is True
 	assert body["stream_options"] == {"include_usage": True}
@@ -899,7 +901,7 @@ def test_stop_closes_the_response_and_ends_the_reader() -> None:
 	turn = run(make_client(api), Calls(stop_after_checks=2))
 	assert turn.stop_reason == "stopped"
 	assert stream.closed.is_set()
-	readers = [t for t in threading.enumerate() if t.name == "foreman-llm-stream"]
+	readers = [t for t in threading.enumerate() if t.name == "dockethand-llm-stream"]
 	for reader in readers:
 		reader.join(timeout=2)
 	assert not any(reader.is_alive() for reader in readers)
