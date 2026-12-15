@@ -36,7 +36,7 @@ jobs:
   site:
     name: Fresh site
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults:
       run:
         # Named explicitly so every step runs with pipefail.
@@ -76,8 +76,8 @@ jobs:
       # for it have started; a failed create-site fails it.
       - name: Start the stack and seed the demo site
         run: |
-          if ! timeout 25m $COMPOSE up -d; then
-            echo "::error::The stack did not start (create-site failed, or it took longer than 25 minutes)"
+          if ! timeout 20m $COMPOSE up -d; then
+            echo "::error::The stack did not start (create-site failed, or it took longer than 20 minutes)"
             $COMPOSE logs --no-color create-site
             exit 1
           fi
@@ -163,7 +163,7 @@ jobs:
   get-app:
     name: bench get-app
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash

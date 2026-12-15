@@ -158,7 +158,7 @@ Set `HEADED=1` to watch it, or `DOCKETHAND_URL` for a site at another address.
 The "Site checks" workflow (`.github/workflows/site.yml`) runs on every pull request and every push to `main` that changes the app, the stack, the rehearsal, the smoke test or the workflow, and can be started by hand from the Actions tab. It has no secrets and makes no model call: the job has no model keys, and everything that asks Dockethand a question runs in replay mode. Its first job, "Fresh site", on a GitHub-hosted Ubuntu runner:
 
 1. writes `docker/.env` from `docker/.env.example` with throwaway passwords made for the run and masked in the log, and the model keys empty;
-2. builds the image and runs `up -d`, which creates and seeds the demo site from nothing; if `create-site` fails or takes more than 25 minutes, the job prints its log and stops;
+2. builds the image and runs `up -d`, which creates and seeds the demo site from nothing; if `create-site` fails or takes more than 20 minutes, the job prints its log and stops;
 3. runs the security check on the demo site in replay mode (with no model key, `send_message` refuses every message as not configured before it checks whose conversation it is for) and requires a last line saying every check passed;
 4. runs the replay rehearsal of the ten demo prompts (replay on, then off again) and fails if any prompt fails; the transcript is kept as the `site-checks` artifact;
 5. runs the browser smoke test with the runner's Chrome; its output is kept in the same artifact;
