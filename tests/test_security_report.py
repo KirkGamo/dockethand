@@ -4,8 +4,10 @@ static guard that a check run on any site never acts as one of the demo's users.
 import ast
 from pathlib import Path
 
+import pytest
+
 from dockethand.checks import report
-from dockethand.checks.report import DEMO, FAIL, NEEDS_DEMO, PASS, SKIP, Check, Outcome
+from dockethand.checks.report import DEMO, FAIL, NEEDS_DEMO, PASS, SKIP, Check, GhostUser, Outcome, Skipped
 
 SECURITY = Path(__file__).resolve().parents[1] / "dockethand" / "checks" / "security.py"
 # The module constants naming demo users. Only checks marked as needing the demo data may use them.
@@ -91,6 +93,50 @@ def test_a_failing_check_is_reported_and_the_rest_still_run() -> None:
 	assert lines == ["FAIL  first: AssertionError: the supervisor saw a sales invoice", "PASS  second: ok"]
 	assert cleared == [1]
 	assert report.exit_code(outcomes) == 1
+
+
+def test_a_check_can_find_its_premise_unmet_and_skip() -> None:
+	def premise_unmet() -> str:
+		raise Skipped("need Sales Invoice on Dockethand's allowlist")
+
+	lines: list[str] = []
+	outcomes = report.run_checks(
+		[Check("refused", premise_unmet), Check("other", passes())], {}, emit=lines.append
+	)
+	assert lines[0] == "SKIP  refused: need Sales Invoice on Dockethand's allowlist"
+	assert (
+		report.summary(outcomes)
+		== "1 of 1 checks passed, 1 skipped (they need Sales Invoice on Dockethand's allowlist)"
+	)
+	assert report.exit_code(outcomes) == 0
+
+
+def test_nothing_able_to_run_is_not_a_clean_result() -> None:
+	outcomes = [Outcome("a", SKIP, NEEDS_DEMO), Outcome("b", SKIP, NEEDS_DEMO)]
+	assert report.summary(outcomes) == (
+		"No check could run on this site, so nothing was checked, 2 skipped (they need the demo data)"
+	)
+	assert report.exit_code(outcomes) == 1
+	assert report.exit_code([]) == 1
+
+
+def test_acting_as_a_user_who_does_not_exist_fails() -> None:
+	known = {"kiri.hemara@tasmanridge.example.com"}
+	assert report.require_user("kiri.hemara@tasmanridge.example.com", known.__contains__)
+	for built_in in ("Administrator", "Guest"):
+		assert report.require_user(built_in, lambda user: False) == built_in
+	with pytest.raises(GhostUser, match="does not exist on this site"):
+		report.require_user("sione.tupou@tasmanridge.example.com", known.__contains__)
+
+
+def test_a_ghost_user_fails_the_check_instead_of_passing_a_refusal() -> None:
+	def refusal_as_ghost() -> str:
+		report.require_user("nobody@example.com", lambda user: False)
+		return "PermissionError"
+
+	outcomes = report.run_checks([Check("ghost", refusal_as_ghost)], {}, emit=lambda line: None)
+	assert outcomes[0].status == FAIL
+	assert "nobody@example.com does not exist" in outcomes[0].detail
 
 
 def _names(node: ast.AST) -> set[str]:
