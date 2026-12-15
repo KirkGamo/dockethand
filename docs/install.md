@@ -211,12 +211,18 @@ bench --site <site> uninstall-app dockethand
 bench remove-app dockethand
 ```
 
-`uninstall-app` asks for confirmation and takes a backup first. Frappe then deletes everything that belongs to the Dockethand module: its doctypes and their data (settings, conversations and the audit log), the usage workspace with its number cards and charts, and the three D365 custom fields. Drafts and records Dockethand saved belong to ERPNext and stay. `bench remove-app` then takes the app out of the bench, once no site uses it.
+`uninstall-app` asks for confirmation and takes a backup first (`--yes` skips the question, `--no-backup` the backup, and `--dry-run` lists what would go and changes nothing). Frappe then deletes everything that belongs to the Dockethand module: its doctypes and their data (settings with any stored API key, conversations and the audit log), the usage workspace with its number cards and charts, and the three D365 custom fields. Dockethand then clears the two things it wrote outside its module: the marker that the default allowlists were added, and the replay switch in site config. Drafts and records Dockethand saved belong to ERPNext and stay. `bench remove-app` then takes the app out of the bench, once no site uses it.
 
-What uninstalling leaves behind, as read from the code (not yet run):
+What uninstalling leaves behind, on purpose:
 
-- the Dockethand User role, which has no module, and the users' assignments of it;
-- Frappe's own MCP server, still switched off (section 2);
-- the marker that the default allowlists were added. A later reinstall on the same site therefore starts with empty allowlists, and the checklist says Dockethand may not read any records or reports until you add rows (section 5).
+- the Dockethand User role and the users who hold it. Installing again gives the same people access. To remove the role, take it off each user and then delete it under Role;
+- Frappe's own MCP server, still switched off (section 2). Turn it back on in System Settings if you want it;
+- site config keys you set by hand (`dockethand_script`, `dockethand_replay_pause_ms`, `dockethand_mcp_allowed_origins`); remove them with `bench --site <site> set-config <key> None` if you no longer need them;
+- Frappe's own records of what was deleted: entries in Deleted Documents and the version history of Dockethand Settings.
+- on the demo stack only, the `dockethand_demo_site` key in site config, which the stack writes, and the demo data snapshot under the site's private files (`private/` in the site folder, written by `dockethand-seed`).
 
-Uninstalling has not been tested yet.
+Installing again on the same site starts as a first install does: Dockethand Settings gets its defaults and the default allowlists again, with no API key, so the setup checklist (section 3) asks for the model key but not for record types to read.
+
+CI proves all of this on every pull request: it installs with `bench get-app`, uninstalls, fails if anything but the role, its holders, the MCP setting and Frappe's own deletion records is left (including the apps screen tile and any sidebar rows), installs again, uninstalls, runs `bench remove-app`, then gets and installs the app once more. Upgrades are tested from v0.3.1: CI installs it on a new site, changes the provider, removes an allowlist row and gives a user the role, moves the app to the current commit with the update steps above, and checks that the migrate keeps those changes, adds the usage workspace, changes nothing when run a second time and passes the security check. It then removes another allowlist row and checks that `install-app --force` does not put it back.
+
+Releases up to v0.4.0 do not clear the allowlists marker when uninstalled. Installing a later release recognises a marker left from before the uninstall and clears it before adding the defaults, so a site uninstalled on one of those releases also gets its allowlists back. `install-app --force` on a site that has the app keeps the marker, so allowlist rows you removed stay removed.

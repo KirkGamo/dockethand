@@ -5,7 +5,9 @@
 #   .github/scripts/security-check.sh SITE RAN_AT_LEAST [TOTAL_AT_LEAST]
 # N must be at least RAN_AT_LEAST. Without TOTAL_AT_LEAST nothing may be skipped, which is what the
 # demo site must show. With it, checks may be skipped but N + M must be at least TOTAL_AT_LEAST, so a
-# check cannot vanish from the run, or slip into the skipped ones, unnoticed.
+# check cannot vanish from the run, or slip into the skipped ones, unnoticed. With
+# SECURITY_CHECK_IN_BENCH=1 it runs bench directly, from a bench directory, instead of in the Compose
+# stack's backend container.
 set -uo pipefail
 
 site=$1
@@ -22,9 +24,10 @@ if [ $# -ge 3 ] && ! [[ $total_at_least =~ ^[0-9]+$ ]]; then
 	exit 1
 fi
 out=$(mktemp)
+run=(docker compose -f docker/compose.yaml exec -T backend)
+[ "${SECURITY_CHECK_IN_BENCH:-}" = 1 ] && run=()
 
-docker compose -f docker/compose.yaml exec -T backend \
-	bench --site "$site" execute dockethand.checks.security.run | tee "$out"
+"${run[@]}" bench --site "$site" execute dockethand.checks.security.run | tee "$out"
 status=${PIPESTATUS[0]}
 if [ "$status" -ne 0 ]; then
 	echo "::error::The security check on $site exited $status"

@@ -310,9 +310,14 @@ def test_someone_elses_card_under_the_old_label_is_not_renamed(
 
 
 def test_install_runs_it_strictly_and_migrate_through_the_guard_after_the_settings_defaults() -> None:
-	for hook, name in ((hooks.after_install, ENSURE), (hooks.after_migrate, ON_MIGRATE)):
+	install_defaults = "dockethand.install.fill_in_settings"
+	migrate_defaults = "dockethand.settings.ensure_defaults"
+	for hook, defaults, name in (
+		(hooks.after_install, install_defaults, ENSURE),
+		(hooks.after_migrate, migrate_defaults, ON_MIGRATE),
+	):
 		assert name in hook
-		assert hook.index("dockethand.settings.ensure_defaults") < hook.index(name)
+		assert hook.index(defaults) < hook.index(name)
 	assert ON_MIGRATE not in hooks.after_install
 	assert ENSURE not in hooks.after_migrate
 

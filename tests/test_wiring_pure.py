@@ -289,7 +289,8 @@ def test_permission_hooks_cover_the_owned_doctypes() -> None:
 	assert set(hooks.has_permission) == owned
 	assert set(hooks.permission_query_conditions) == owned
 	assert hooks.after_migrate[0] == "dockethand.settings.ensure_defaults"
-	assert hooks.after_install[0] == hooks.after_migrate[0]
+	# The install's entry clears a left-over allowlists marker, then runs the same defaults.
+	assert hooks.after_install[0] == "dockethand.install.fill_in_settings"
 
 
 @pytest.mark.parametrize(
