@@ -90,9 +90,12 @@ def _rows(doctype: str, filters: dict, fields: list[str]) -> list[dict]:
 	return [dict(row) for row in frappe.get_all(doctype, filters=filters, fields=fields, order_by="name")]
 
 
+TIMESTAMPS = ("creation", "modified", "modified_by", "owner")
+
+
 def _all_but_modified(doctype: str, filters: dict) -> list[dict]:
 	rows = frappe.get_all(doctype, filters=filters, fields=["*"], order_by="name")
-	return [{k: v for k, v in row.items() if k not in ("modified", "modified_by")} for row in rows]
+	return [{k: v for k, v in row.items() if k not in TIMESTAMPS} for row in rows]
 
 
 def fingerprint() -> list[str]:
@@ -104,8 +107,8 @@ def fingerprint() -> list[str]:
 		"workspace": _rows("Workspace", {"name": WORKSPACE}, ["name", "modified", "content"]),
 		"number_cards": _rows("Number Card", {"module": MODULE}, ["name", "modified"]),
 		"charts": _rows("Dashboard Chart", {"module": MODULE}, ["name", "modified"]),
-		# Frappe imports every fixture file again on each migrate, which moves their modified time
-		# whatever they hold, so the fixtures are compared on every column but that.
+		# Frappe imports every fixture file again on each migrate, which writes the records afresh
+		# whatever they hold, so the fixtures are compared on every column but their timestamps.
 		"custom_fields": _all_but_modified("Custom Field", {"name": ["in", CUSTOM_FIELDS]}),
 		"role": _all_but_modified("Role", {"name": ROLE}),
 		"role_holders": _holders(),
