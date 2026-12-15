@@ -1,7 +1,15 @@
-"""The site security check's grouping, summary line and exit code (dockethand/checks/report.py)."""
+"""The site security check's grouping, summary line and exit code (dockethand/checks/report.py), and a
+static guard that a check run on any site never acts as one of the demo's users."""
+
+import ast
+from pathlib import Path
 
 from dockethand.checks import report
 from dockethand.checks.report import DEMO, FAIL, NEEDS_DEMO, PASS, SKIP, Check, Outcome
+
+SECURITY = Path(__file__).resolve().parents[1] / "dockethand" / "checks" / "security.py"
+# The module constants naming demo users. Only checks marked as needing the demo data may use them.
+DEMO_USERS = {"SUPERVISOR", "OWNER", "PROJECT_MANAGER", "PURCHASING", "MANAGING_DIRECTOR", "DOMAIN_CASES"}
 
 
 def passes(detail: str = "ok"):
@@ -83,3 +91,36 @@ def test_a_failing_check_is_reported_and_the_rest_still_run() -> None:
 	assert lines == ["FAIL  first: AssertionError: the supervisor saw a sales invoice", "PASS  second: ok"]
 	assert cleared == [1]
 	assert report.exit_code(outcomes) == 1
+
+
+def _names(node: ast.AST) -> set[str]:
+	return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
+
+
+def test_checks_for_any_site_never_act_as_a_demo_user() -> None:
+	"""Each `Check(...)` in security.py, unlike `_demo(...)`, must not reach a demo user constant,
+	directly or through the module's functions it calls, or it would fail on a site without the demo."""
+	tree = ast.parse(SECURITY.read_text(encoding="utf-8"))
+	functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+	def reaches_demo_user(names: set[str], seen: set[str]) -> bool:
+		if names & DEMO_USERS:
+			return True
+		for name in names & set(functions) - seen:
+			seen.add(name)
+			if reaches_demo_user(_names(functions[name]), seen):
+				return True
+		return False
+
+	generic = [
+		node
+		for node in ast.walk(tree)
+		if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Check"
+	]
+	assert len(generic) > 20
+	offenders = [
+		ast.unparse(node.args[0])
+		for node in generic
+		if reaches_demo_user(_names(node.args[1]), {"_demo", "checks", "write_checks"})
+	]
+	assert offenders == []
