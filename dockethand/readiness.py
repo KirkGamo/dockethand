@@ -1,7 +1,8 @@
-"""What still stops anyone asking Dockethand a question, for the checklist on Dockethand Settings.
+"""What is still needed before people can use Dockethand, for the checklist on Dockethand Settings.
 
 The checks mirror what `send_message` refuses before any model is called (`disabled`,
-`not_configured`) and what keeps the panel from anyone or leaves it nothing to read. `missing` is the
+`not_configured`), what leaves it nothing to read, and what keeps the panel from everyone but
+Administrator, who holds every role and so always has it. `missing` is the
 decision and needs no database; `missing_pieces` gathers the facts and is for System Managers only,
 because it describes the site's set-up. A key is only ever reported as present or absent.
 """
@@ -40,6 +41,8 @@ class Facts:
 	# Replay answers every new message without a model, whatever the provider settings say.
 	replay: bool
 	readable_doctypes: int
+	# `run_report` checks only the report allowlist, so reports are something to read on their own.
+	allowed_reports: int
 	users: int
 
 
@@ -53,7 +56,7 @@ def _piece(code: str, message: str, label: str, field: str | None = None, doctyp
 
 
 def missing(facts: Facts) -> list[dict]:
-	"""Each piece still missing, in the order to fix them; empty once a question can be answered.
+	"""Each piece still missing, in the order to fix them; empty once people can use Dockethand.
 
 	A piece is `{code, message, fix}`: `fix` names the settings field to go to (`field`) or the
 	record type whose list to open (`doctype`), with the link's text (`label`).
@@ -84,7 +87,7 @@ def missing(facts: Facts) -> list[dict]:
 					_piece(
 						"no_base_url",
 						_(
-							"No base URL is set for the openai_compatible provider. "
+							"No base URL is set for the OpenAI-compatible provider. "
 							"Enter the address of the model server in Base URL below."
 						),
 						_("Go to Base URL"),
@@ -106,13 +109,13 @@ def missing(facts: Facts) -> list[dict]:
 					field="api_key",
 				)
 			)
-	if not facts.readable_doctypes:
+	if not facts.readable_doctypes and not facts.allowed_reports:
 		pieces.append(
 			_piece(
 				"nothing_readable",
 				_(
-					"Dockethand may not read any record types. "
-					"Add the ones it may read under Record types below."
+					"Dockethand may not read any records or reports. "
+					"Add what it may read under Record types or Reports below."
 				),
 				_("Go to Record types"),
 				field="allowed_doctypes",
@@ -123,7 +126,7 @@ def missing(facts: Facts) -> list[dict]:
 			_piece(
 				"no_users",
 				_(
-					"No one can use Dockethand yet. "
+					"Only Administrator can use Dockethand so far. "
 					"Give the Dockethand User role to the people who should use it."
 				),
 				_("Open the user list"),
@@ -145,6 +148,7 @@ def gather() -> Facts:
 		has_base_url=bool(config.base_url),
 		replay=replay_on(),
 		readable_doctypes=sum(1 for doctype in config.allowed_doctypes if doctype not in WRITE_ONLY),
+		allowed_reports=len(config.allowed_reports),
 		users=_users_with_role(),
 	)
 

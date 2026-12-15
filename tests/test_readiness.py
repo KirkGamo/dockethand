@@ -45,6 +45,7 @@ def ready(module: types.ModuleType, **changes) -> object:
 		has_base_url=False,
 		replay=False,
 		readable_doctypes=27,
+		allowed_reports=7,
 		users=4,
 	)
 	return replace(facts, **changes)
@@ -108,25 +109,47 @@ def test_no_model(readiness: types.ModuleType) -> None:
 
 def test_no_base_url(readiness: types.ModuleType) -> None:
 	[piece] = readiness.missing(ready(readiness, provider="openai_compatible", model="llama-4"))
-	assert piece["code"] == "no_base_url"
-	assert piece["fix"] == {"label": "Go to Base URL", "field": "base_url"}
+	assert piece == {
+		"code": "no_base_url",
+		"message": "No base URL is set for the OpenAI-compatible provider. "
+		"Enter the address of the model server in Base URL below.",
+		"fix": {"label": "Go to Base URL", "field": "base_url"},
+	}
+	# The provider's internal code is never shown.
+	assert "openai_compatible" not in piece["message"]
 
 
 def test_nothing_may_be_read(readiness: types.ModuleType) -> None:
-	[piece] = readiness.missing(ready(readiness, readable_doctypes=0))
-	assert piece["code"] == "nothing_readable"
-	assert piece["fix"] == {"label": "Go to Record types", "field": "allowed_doctypes"}
+	[piece] = readiness.missing(ready(readiness, readable_doctypes=0, allowed_reports=0))
+	assert piece == {
+		"code": "nothing_readable",
+		"message": "Dockethand may not read any records or reports. "
+		"Add what it may read under Record types or Reports below.",
+		"fix": {"label": "Go to Record types", "field": "allowed_doctypes"},
+	}
 
 
-def test_no_one_holds_the_role(readiness: types.ModuleType) -> None:
+def test_reports_alone_are_something_to_read(readiness: types.ModuleType) -> None:
+	assert codes(readiness, readable_doctypes=0, allowed_reports=1) == []
+
+
+def test_record_types_alone_are_something_to_read(readiness: types.ModuleType) -> None:
+	assert codes(readiness, readable_doctypes=1, allowed_reports=0) == []
+
+
+def test_only_administrator_holds_the_role(readiness: types.ModuleType) -> None:
 	[piece] = readiness.missing(ready(readiness, users=0))
-	assert piece["code"] == "no_users"
-	assert "Dockethand User role" in piece["message"]
-	assert piece["fix"] == {"label": "Open the user list", "doctype": "User"}
+	assert piece == {
+		"code": "no_users",
+		"message": "Only Administrator can use Dockethand so far. "
+		"Give the Dockethand User role to the people who should use it.",
+		"fix": {"label": "Open the user list", "doctype": "User"},
+	}
 
 
 def test_a_fresh_install_without_a_key_or_users_lists_both_in_order(readiness: types.ModuleType) -> None:
-	assert codes(readiness, enabled=False, has_key=False, readable_doctypes=0, users=0) == [
+	facts = {"readable_doctypes": 0, "allowed_reports": 0, "users": 0}
+	assert codes(readiness, enabled=False, has_key=False, **facts) == [
 		"disabled",
 		"no_key",
 		"nothing_readable",
@@ -136,7 +159,7 @@ def test_a_fresh_install_without_a_key_or_users_lists_both_in_order(readiness: t
 
 def test_every_message_is_one_or_two_plain_sentences(readiness: types.ModuleType) -> None:
 	pieces = readiness.missing(
-		ready(readiness, enabled=False, has_key=False, readable_doctypes=0, users=0)
+		ready(readiness, enabled=False, has_key=False, readable_doctypes=0, allowed_reports=0, users=0)
 	) + readiness.missing(ready(readiness, provider="openai_compatible", model=""))
 	for piece in pieces:
 		assert piece["message"].endswith(".")
@@ -255,6 +278,21 @@ def test_a_comment_row_alone_lets_nothing_be_read(
 	config = _config(readiness, allowed_doctypes={"Comment": settings.AllowedDocType("Comment", True)})
 	_site(monkeypatch, readiness, config)
 	assert [piece["code"] for piece in readiness.missing_pieces()] == ["nothing_readable"]
+
+
+def test_a_comment_row_and_one_report_leave_nothing_missing(
+	readiness: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	settings = sys.modules["dockethand.settings"]
+	config = _config(
+		readiness,
+		allowed_doctypes={"Comment": settings.AllowedDocType("Comment", True)},
+		allowed_reports=frozenset({"Stock Balance"}),
+	)
+	_site(monkeypatch, readiness, config)
+	facts = readiness.gather()
+	assert (facts.readable_doctypes, facts.allowed_reports) == (0, 1)
+	assert readiness.missing_pieces() == []
 
 
 def test_only_enabled_desk_users_other_than_administrator_count(
