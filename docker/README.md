@@ -132,7 +132,7 @@ docker compose -f docker/compose.yaml exec backend tail -f logs/dockethand.log
 
 ### Rehearsing the demo
 
-`tests/live/rehearse.py` asks the ten prompts over HTTP as the right users, signs off each proposal and discards the draft (the order from prompt 6 only once prompt 10 has changed it), and writes a Markdown transcript with each answer, its tool calls, the model requests it used, its latency and a pass or fail against simple expectations. It is never run in CI. With replay off it spends model quota (about 20 requests, two per prompt; a live run of prompts 6 and 10 alone used 4); with replay on it spends none.
+`tests/live/rehearse.py` asks the ten prompts over HTTP as the right users, signs off each proposal and discards the draft (the order from prompt 6 only once prompt 10 has changed it), and writes a Markdown transcript with each answer, its tool calls, the model requests it used, its latency and a pass or fail against simple expectations. CI runs it in replay mode only (see [Checks in CI](#checks-in-ci)). With replay off it spends model quota (about 20 requests, two per prompt; a live run of prompts 6 and 10 alone used 4); with replay on it spends none.
 
 ```powershell
 Get-Content tests/live/rehearse.py | docker compose -f docker/compose.yaml exec -T backend env/bin/python - --out /tmp/rehearsal.md --mode live
@@ -143,7 +143,7 @@ docker compose -f docker/compose.yaml cp backend:/tmp/rehearsal.md rehearsal.md
 
 `tests/smoke/smoke.mjs` drives the panel in a real browser against the running site: it signs in as the shop floor supervisor, opens the panel with Ctrl+J, asks demo prompt 1 and checks the 310UB40 figures, opens a record chip, checks the supervisor is refused the overdue receivables, then signs in as the project manager, asks prompts 4 and 5, discards the material request proposal and checks no material request was saved, and finds the conversation on the full page. Any console error or uncaught exception fails it. It prints one PASS or FAIL line per step, stops at the first failure and exits 1; a passing run takes well under two minutes.
 
-It runs in replay mode and makes no model call. It turns replay on for the run and back off afterwards if it was off. It uses an installed Chrome, or Edge if there is no Chrome (set `DOCKETHAND_SMOKE_BROWSER` to pick one), and downloads no browser. The demo users' password is read from `DEMO_USER_PASSWORD` if set, otherwise from the backend container, and is never printed. It is never run in CI.
+It runs in replay mode and makes no model call. It turns replay on for the run and back off afterwards if it was off. It uses an installed Chrome, or Edge if there is no Chrome (set `DOCKETHAND_SMOKE_BROWSER` to pick one), and downloads no browser. The demo users' password is read from `DEMO_USER_PASSWORD` if set, otherwise from the backend container, and is never printed. CI runs it too (see [Checks in CI](#checks-in-ci)).
 
 ```powershell
 cd tests/smoke
@@ -152,6 +152,25 @@ node smoke.mjs
 ```
 
 Set `HEADED=1` to watch it, or `DOCKETHAND_URL` for a site at another address.
+
+### Checks in CI
+
+The "Site checks" workflow (`.github/workflows/site.yml`) runs on every pull request and every push to `main` that changes the app, the stack, the rehearsal, the smoke test or the workflow, and can be started by hand from the Actions tab. It has no secrets and makes no model call: the job has no model keys, and everything that asks Dockethand a question runs in replay mode. Its first job, "Fresh site", on a GitHub-hosted Ubuntu runner:
+
+1. writes `docker/.env` from `docker/.env.example` with throwaway passwords made for the run and masked in the log, and the model keys empty;
+2. builds the image and runs `up -d`, which creates and seeds the demo site from nothing; if `create-site` fails or takes more than 20 minutes, the job prints its log and stops;
+3. runs the security check on the demo site and requires it to exit 0 with no FAIL line and a last line saying every check passed and none was skipped, with at least as many checks as `DEMO_SITE_SECURITY_CHECKS` in the workflow (143 today; it is raised when checks are added, so a run that shrinks fails);
+4. runs the replay rehearsal of the ten demo prompts (replay on, then off again) and fails if any prompt fails; the transcript is kept as the `site-checks` artifact;
+5. runs the browser smoke test with the runner's Chrome; its output is kept in the same artifact;
+6. checks that no turn on the demo site was answered by a model and that some were replayed;
+7. adds `plain.localhost` with `extra-site add`, checks that Dockethand is installed there, that the "Dockethand usage" workspace and the Dockethand User role exist, that Dockethand Settings has its defaults, that Frappe's own MCP server is off and that the Settings form's list of missing pieces can be read, then runs the security check on that site, which must exit 0 with no FAIL line and every check that ran passed: at least `PLAIN_SITE_SECURITY_CHECKS` of them (89 today), and those run and those skipped together at least `DEMO_SITE_SECURITY_CHECKS`, so a check cannot disappear or move into the skipped ones unnoticed;
+8. always prints `ps -a`, prints the last 150 lines of every service's log when a step failed, copies the bench's `logs/` folder and every service's output into the artifact with the run's passwords replaced by their names, and removes the stack with `down -v` (the runner is thrown away anyway).
+
+The second job, "bench get-app", proves the install guide's route on the stock `frappe/erpnext:v16.63.0` image with MariaDB and Redis beside it: `bench get-app` from the checked-out commit (not from GitHub, so the change under test is what gets installed), `bench new-site` with ERPNext, then `bench --site <site> install-app dockethand`, and checks that the app is listed, its assets are built, the usage workspace and the Dockethand User role exist, Dockethand Settings has a provider and record types to read, and Frappe's own MCP server is off.
+
+The scripts the workflow calls are in `.github/scripts/`. A failed run's log names the step; the `site-checks` artifact has the rehearsal transcript, the smoke test's output and the logs.
+
+CI does not cover live models or the providers other than replay, migrating an existing site or `dockethand-reset`, PDFs, MCP clients or the D365 loaders. The get-app job proves the install only: it starts no worker and asks no question. Live rehearsals, `--mode live`, stay opt-in and are run by hand.
 
 ### Usage dashboard
 

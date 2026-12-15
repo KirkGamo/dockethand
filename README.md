@@ -66,7 +66,7 @@ Use `dockethand.localhost`, not `localhost`: live updates only connect when the 
 Two more commands, run from the repository root, with `docker compose -f docker/compose.yaml exec -T backend` in front of the `bench` one:
 
 - `bench --site dockethand.localhost dockethand-import-d365 customers|vendors|products [PATH] [--map FILE] [--commit]` loads a Dynamics 365 data entity export into Customer, Supplier or Item. It is a dry run unless you add `--commit`, and with no file it reads a sample. See [Loading D365 exports](docker/README.md#loading-d365-exports).
-- `cd tests/smoke && npm ci && node smoke.mjs` drives the panel in a real browser against the running site in replay mode. It is opt-in and never runs in CI. See [Smoke test in a browser](docker/README.md#smoke-test-in-a-browser).
+- `cd tests/smoke && npm ci && node smoke.mjs` drives the panel in a real browser against the running site in replay mode. CI runs it on a fresh site, with the security check and the replay rehearsal, on every pull request that changes the app or the stack. See [Smoke test in a browser](docker/README.md#smoke-test-in-a-browser).
 
 The unit tests run without Frappe: `pytest` for Python and `node --test "tests/js/*.test.mjs"` for the panel's modules.
 

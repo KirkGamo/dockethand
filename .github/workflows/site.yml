@@ -1,0 +1,223 @@
+name: Site checks
+
+# Builds the image, starts the Compose stack from nothing (the demo site seeds itself), then runs the
+# security check, the replay rehearsal of the ten demo prompts and the browser smoke test on the demo
+# site, and the security check on a second site with no demo data. No secrets and no model calls: the
+# job has no model keys, and the rehearsal and smoke test run in replay mode.
+
+on:
+  pull_request:
+    paths: &paths
+      - "dockethand/**"
+      - "docker/**"
+      - "tests/live/**"
+      - "tests/smoke/**"
+      - "pyproject.toml"
+      - "package*.json"
+      - "yarn.lock"
+      - ".dockerignore"
+      - ".github/workflows/site.yml"
+      - ".github/scripts/**"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  # Superseded pull request runs are cancelled; every push to main runs to completion.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  COMPOSE: docker compose -f docker/compose.yaml
+  # The fewest checks the security check must run on the demo site, and on the second site, which has
+  # no demo data and skips the checks that need it; there, run and skipped together must reach the
+  # demo site's floor. A run that shrinks fails. Both only ever go up: raise them when checks are added.
+  DEMO_SITE_SECURITY_CHECKS: 143
+  PLAIN_SITE_SECURITY_CHECKS: 89
+
+jobs:
+  site:
+    name: Fresh site
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # Named explicitly so every step runs with pipefail.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Throwaway passwords for this run only, masked before anything can print them. Model keys stay
+      # empty, so nothing in the job can call a model. Only the containers get the demo users'
+      # password: the rehearsal runs in the backend, which has it, and the smoke test reads it there.
+      - name: Make the env file
+        run: |
+          umask 077
+          admin=$(openssl rand -hex 16)
+          db=$(openssl rand -hex 16)
+          demo=$(openssl rand -hex 16)
+          echo "::add-mask::$admin"
+          echo "::add-mask::$db"
+          echo "::add-mask::$demo"
+          sed -e "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=$admin/" \
+            -e "s/^DB_ROOT_PASSWORD=.*/DB_ROOT_PASSWORD=$db/" \
+            -e "s/^DEMO_USER_PASSWORD=.*/DEMO_USER_PASSWORD=$demo/" \
+            -e "s/^GEMINI_API_KEY=.*/GEMINI_API_KEY=/" \
+            -e "s/^ANTHROPIC_API_KEY=.*/ANTHROPIC_API_KEY=/" \
+            -e "s/^DOCKETHAND_AUTO_SEED=.*/DOCKETHAND_AUTO_SEED=1/" \
+            docker/.env.example > docker/.env
+          for name in ADMIN_PASSWORD DB_ROOT_PASSWORD DEMO_USER_PASSWORD; do
+            grep -Eq "^$name=[0-9a-f]{32}$" docker/.env || { echo "::error::$name was not set"; exit 1; }
+          done
+
+      - name: Build the image
+        run: $COMPOSE build backend
+
+      # `up` returns once create-site has made and seeded the demo site and the services that wait
+      # for it have started; a failed create-site fails it.
+      - name: Start the stack and seed the demo site
+        run: |
+          if ! timeout 20m $COMPOSE up -d; then
+            echo "::error::The stack did not start (create-site failed, or it took longer than 20 minutes)"
+            $COMPOSE logs --no-color create-site
+            exit 1
+          fi
+          code=$(docker inspect --format '{{.State.ExitCode}}' "$($COMPOSE ps -aq create-site)")
+          echo "::group::create-site log"
+          $COMPOSE logs --no-color create-site
+          echo "::endgroup::"
+          [ "$code" = 0 ] || { echo "::error::create-site exited $code"; exit 1; }
+          for _ in $(seq 60); do
+            curl -fsS -o /dev/null -H "Host: dockethand.localhost" http://127.0.0.1:8080/api/method/ping && exit 0
+            sleep 5
+          done
+          echo "::error::The site did not answer at http://dockethand.localhost:8080 within 5 minutes"
+          exit 1
+
+      - name: Security check on the demo site
+        run: bash .github/scripts/security-check.sh dockethand.localhost "$DEMO_SITE_SECURITY_CHECKS"
+
+      - name: Replay rehearsal of the ten demo prompts
+        run: |
+          $COMPOSE exec -T backend bench --site dockethand.localhost dockethand-replay on
+          set +e
+          $COMPOSE exec -T backend env/bin/python - --out /tmp/rehearsal.md --mode replay < tests/live/rehearse.py
+          status=$?
+          set -e
+          $COMPOSE cp backend:/tmp/rehearsal.md rehearsal.md || echo "No transcript was written"
+          $COMPOSE exec -T backend bench --site dockethand.localhost dockethand-replay off
+          [ "$status" = 0 ] || { echo "::error::The rehearsal exited $status"; exit 1; }
+
+      # The smoke test turns replay on for its run and back off afterwards. Chrome is on the runner.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Browser smoke test
+        working-directory: tests/smoke
+        run: |
+          npm ci --no-audit --no-fund
+          node smoke.mjs 2>&1 | tee smoke.log
+
+      - name: No model was called
+        run: $COMPOSE exec -T backend env/bin/python - usage dockethand.localhost < .github/scripts/site_facts.py
+
+      - name: Add a second site without demo data
+        run: $COMPOSE run --rm extra-site add
+
+      - name: The app is ready on the second site
+        run: |
+          $COMPOSE exec -T backend env/bin/python - plain plain.localhost < .github/scripts/site_facts.py
+          $COMPOSE exec -T backend env/bin/python - installed plain.localhost < .github/scripts/site_facts.py
+
+      # On a site without the demo the check runs what needs only the app and skips the rest.
+      - name: Security check on the second site
+        run: bash .github/scripts/security-check.sh plain.localhost "$PLAIN_SITE_SECURITY_CHECKS" "$DEMO_SITE_SECURITY_CHECKS"
+
+      - name: Services
+        if: always()
+        run: $COMPOSE ps -a
+
+      - name: Service logs
+        if: failure()
+        run: |
+          for service in $($COMPOSE config --services); do
+            echo "::group::$service"
+            $COMPOSE logs --no-color --tail=150 "$service"
+            echo "::endgroup::"
+          done
+
+      # Kept on every run, not only failed ones: they are small, and it shows the password filter works.
+      - name: Collect the logs
+        if: always()
+        run: bash .github/scripts/collect-logs.sh
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: site-checks
+          path: |
+            rehearsal.md
+            tests/smoke/*.log
+            ci-logs/
+          if-no-files-found: ignore
+
+      # The runner is thrown away after the job, so removing the volumes loses nothing.
+      - name: Tear down
+        if: always()
+        run: $COMPOSE down -v --remove-orphans
+
+  # The image above installs the app with `uv pip install -e` and `bench build`. This proves the
+  # install guide's way instead: `bench get-app` and `install-app` on the stock ERPNext image's bench.
+  get-app:
+    name: bench get-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # bench get-app takes the checked-out branch's name; a pull request is checked out detached.
+      - name: Name the checked-out commit's branch
+        run: git checkout -B get-app-check
+
+      - name: Start MariaDB and Redis
+        run: |
+          admin=$(openssl rand -hex 16)
+          db=$(openssl rand -hex 16)
+          echo "::add-mask::$admin"
+          echo "::add-mask::$db"
+          echo "ADMIN_PASSWORD=$admin" >> "$GITHUB_ENV"
+          echo "DB_ROOT_PASSWORD=$db" >> "$GITHUB_ENV"
+          docker network create bench
+          docker run -d --name db --network bench -e MARIADB_ROOT_PASSWORD="$db" mariadb:11.8 \
+            --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci \
+            --skip-character-set-client-handshake --innodb-snapshot-isolation=OFF
+          docker run -d --name redis --network bench redis:6.2-alpine
+          for _ in $(seq 60); do
+            docker exec db healthcheck.sh --connect --innodb_initialized && exit 0
+            sleep 2
+          done
+          echo "::error::MariaDB did not start"
+          docker logs db
+          exit 1
+
+      - name: Get the app and install it on a new site
+        run: |
+          docker run --rm --network bench \
+            -v "$PWD:/tmp/dockethand:ro" \
+            -e ADMIN_PASSWORD -e DB_ROOT_PASSWORD \
+            frappe/erpnext:v16.63.0 bash /tmp/dockethand/.github/scripts/get-app.sh
+
+      - name: Tear down
+        if: always()
+        run: docker rm -f db redis

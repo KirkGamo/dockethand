@@ -1,7 +1,8 @@
 // A smoke test of Dockethand in a real browser against the running demo site, in replay mode.
 //
-// Opt-in and never run in CI. Replay answers from the committed script, so it makes no model call;
-// the tools still run against the site. It turns replay on for the run and puts it back as it was.
+// CI runs it on every change to the app or the stack, and it can be run by hand. Replay answers from
+// the committed script, so it makes no model call; the tools still run against the site. It turns
+// replay on for the run and puts it back as it was.
 //
 //     cd tests/smoke && npm ci && node smoke.mjs
 //

@@ -3,17 +3,18 @@
 The eight prompts of the run sheet come first, then the optional ninth, the heat recall, then the
 tenth, the correction to prompt 6's order in the same conversation once it is signed off.
 
-Opt-in and never run in CI: in live mode it spends the model quota. It signs off each proposal it is
-offered and then discards the draft, so the site is left as it was. Prompt 6's draft is kept for prompt
-10, whose change is checked on the draft before the draft is discarded. Run it inside the backend
-container:
+CI runs it in replay mode, which calls no model. Live mode spends the model quota and is run by hand
+only. It signs off each proposal it is offered and then discards the draft, so the site is left as it
+was. Prompt 6's draft is kept for prompt 10, whose change is checked on the draft before the draft is
+discarded. Run it inside the backend container:
 
     docker compose -f docker/compose.yaml exec -T backend env/bin/python - \
         --out /tmp/rehearsal.md < tests/live/rehearse.py
 
 The demo users' password comes from DEMO_USER_PASSWORD. Requests are counted as the model calls the
-site recorded for each turn, read as the managing director, who is a System Manager. The run stops
-at once if a turn fails on the provider's daily limit.
+site recorded for each turn, read as the managing director, who is a System Manager; in replay mode
+the same records are replayed answers and are reported as such. The run stops at once if a turn fails
+on the provider's daily limit.
 """
 
 import argparse
@@ -188,6 +189,12 @@ def model_calls(director: Site, turn: str) -> int:
 	return int(found or 0)
 
 
+def counted(count: int, mode: str, live: str) -> str:
+	"""A count of the assistant messages a turn recorded: model requests in live mode, replayed answers
+	that never reached a model in replay mode."""
+	return f"{count} replayed answers, no model requests" if mode == "replay" else f"{count} {live}"
+
+
 def check(prompt: Prompt, text: str) -> list[str]:
 	problems = [f"missing {want!r}" for want in prompt.expect if want.casefold() not in text.casefold()]
 	problems += [f"should not say {bad!r}" for bad in prompt.refuse if bad.casefold() in text.casefold()]
@@ -213,7 +220,7 @@ def draft_problems(site: Site, name: str | None, expected: tuple[str, float, flo
 	return problems
 
 
-def run(base: str, host: str, password: str, only: set[int]) -> tuple[list[dict], int]:
+def run(base: str, host: str, password: str, only: set[int], mode: str = "live") -> tuple[list[dict], int]:
 	sites: dict[str, Site] = {}
 	sessions: dict[str, str] = {}
 	# Drafts kept for a later prompt: the signing user's site and the action that created each.
@@ -305,7 +312,8 @@ def run(base: str, host: str, password: str, only: set[int]) -> tuple[list[dict]
 				"problems": problems,
 			}
 		)
-		print(f"{prompt.number}: {'pass' if not problems else 'FAIL ' + '; '.join(problems)} ({calls} calls)")
+		verdict = "pass" if not problems else "FAIL " + "; ".join(problems)
+		print(f"{prompt.number}: {verdict} ({counted(calls, mode, 'calls')})")
 		if (
 			row.get("error")
 			and row["error"].get("code") == "rate_limited"
@@ -319,8 +327,12 @@ def run(base: str, host: str, password: str, only: set[int]) -> tuple[list[dict]
 
 
 def transcript(results: list[dict], total: int, mode: str) -> str:
-	lines = [f"# Demo rehearsal ({mode})", "", f"Model requests: {total}", ""]
-	lines += ["| # | User | Result | Requests | Latency |", "|---|---|---|---|---|"]
+	if mode == "replay":
+		lines = [f"# Demo rehearsal ({mode})", "", f"Replayed answers: {total}; model requests: 0", ""]
+		lines += ["| # | User | Result | Replayed answers | Latency |", "|---|---|---|---|---|"]
+	else:
+		lines = [f"# Demo rehearsal ({mode})", "", f"Model requests: {total}", ""]
+		lines += ["| # | User | Result | Requests | Latency |", "|---|---|---|---|---|"]
 	for result in results:
 		prompt = result["prompt"]
 		verdict = "pass" if not result["problems"] else "fail: " + "; ".join(result["problems"])
@@ -358,7 +370,7 @@ def main() -> int:
 	if 10 in only:
 		only.add(6)
 	try:
-		results, total = run(args.base, args.host, password, only)
+		results, total = run(args.base, args.host, password, only, args.mode)
 	except Daily as error:
 		print(f"Stopped: the provider's daily limit is spent ({error})")
 		return 3
@@ -367,7 +379,7 @@ def main() -> int:
 		return 4
 	with open(args.out, "w", encoding="utf-8") as handle:
 		handle.write(transcript(results, total, args.mode))
-	print(f"Wrote {args.out}; {total} model requests")
+	print(f"Wrote {args.out}; {counted(total, args.mode, 'model requests')}")
 	return 0 if all(not result["problems"] for result in results) else 1
 
 
