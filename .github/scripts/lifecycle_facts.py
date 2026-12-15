@@ -6,11 +6,13 @@
 user given the Dockethand User role), commits them and writes what it did to /tmp/customised.json.
 `customised SITE` fails unless those changes are still there. `fingerprint SITE` prints, as sorted
 JSON, everything of Dockethand's that a migrate could change, so two runs can be compared.
+`remove-row SITE DOCTYPE` takes a record type off the allowlist and commits; `row-gone SITE DOCTYPE`
+fails if it is back. `present SITE` prints the `leftovers` list while the app is installed.
 `prepare-uninstall SITE` stores a test API key and gives a user the role, so the uninstall has a
 stored password and a role holder to deal with. `leftovers SITE` prints what is left of Dockethand
 on the site and fails if any of it should have gone. `fresh SITE` fails unless the settings look like
 a first install's: the default provider, a non-empty allowlist and nothing the checklist calls
-unreadable. Only `customise` and `prepare-uninstall` change anything; the others roll back.
+unreadable. Only `customise`, `remove-row` and `prepare-uninstall` change anything; the others roll back.
 
 It imports nothing from Dockethand except in `fresh`, so `leftovers` also runs once the app is gone.
 """
@@ -88,6 +90,11 @@ def _rows(doctype: str, filters: dict, fields: list[str]) -> list[dict]:
 	return [dict(row) for row in frappe.get_all(doctype, filters=filters, fields=fields, order_by="name")]
 
 
+def _all_but_modified(doctype: str, filters: dict) -> list[dict]:
+	rows = frappe.get_all(doctype, filters=filters, fields=["*"], order_by="name")
+	return [{k: v for k, v in row.items() if k not in ("modified", "modified_by")} for row in rows]
+
+
 def fingerprint() -> list[str]:
 	settings = frappe.get_single(SETTINGS)
 	facts = {
@@ -98,13 +105,9 @@ def fingerprint() -> list[str]:
 		"number_cards": _rows("Number Card", {"module": MODULE}, ["name", "modified"]),
 		"charts": _rows("Dashboard Chart", {"module": MODULE}, ["name", "modified"]),
 		# Frappe imports every fixture file again on each migrate, which moves their modified time
-		# whatever they hold, so the fixtures are compared by what they hold.
-		"custom_fields": _rows(
-			"Custom Field",
-			{"name": ["in", CUSTOM_FIELDS]},
-			["name", "dt", "fieldname", "label", "fieldtype", "unique", "insert_after", "module"],
-		),
-		"role": _rows("Role", {"name": ROLE}, ["name", "desk_access", "disabled", "is_custom"]),
+		# whatever they hold, so the fixtures are compared on every column but that.
+		"custom_fields": _all_but_modified("Custom Field", {"name": ["in", CUSTOM_FIELDS]}),
+		"role": _all_but_modified("Role", {"name": ROLE}),
 		"role_holders": _holders(),
 		"enable_mcp": frappe.db.get_single_value("System Settings", "enable_mcp"),
 		"marker": frappe.db.get_default(MARKER),
@@ -128,6 +131,19 @@ def _by_module(doctype: str) -> list[str]:
 	if not frappe.get_meta(doctype).has_field("module"):
 		return []
 	return frappe.get_all(doctype, filters={"module": MODULE}, pluck="name")
+
+
+def _matching(doctype: str, conditions: dict[str, object], fields: list[str] | None = None) -> list:
+	"""Rows of `doctype` meeting any of `conditions`, skipping fields this Frappe does not have."""
+	if not frappe.db.exists("DocType", doctype):
+		return []
+	meta = frappe.get_meta(doctype)
+	or_filters = {field: value for field, value in conditions.items() if meta.has_field(field)}
+	if not or_filters:
+		return []
+	return frappe.get_all(
+		doctype, or_filters=or_filters, fields=fields or ["name"], pluck=None if fields else "name"
+	)
 
 
 def _count(sql: str, *values: object) -> int:
@@ -169,25 +185,41 @@ def leftovers() -> list[str]:
 		),
 		"replay switch in site config": frappe.conf.get(REPLAY_KEY),
 	}
+	named = ["like", "Dockethand%"]
+	must_go.update(
+		{
+			# Site config keys only an operator writes are kept by design; CI sets none, so any
+			# found here the app wrote itself.
+			"other site config keys": sorted(
+				key for key in frappe.conf if key.startswith("dockethand") and key != REPLAY_KEY
+			),
+			"scheduled job types": frappe.get_all(
+				"Scheduled Job Type", filters={"method": ["like", "dockethand.%"]}, pluck="name"
+			),
+			"files attached to Dockethand records": frappe.db.count("File", {"attached_to_doctype": named}),
+			"custom permissions": frappe.db.count("Custom DocPerm", {"parent": named}),
+			"comments": frappe.db.count("Comment", {"reference_doctype": named}),
+			# The apps screen tile (`add_to_apps_screen`) and anything in Desk's sidebars.
+			"desktop icons": _matching(
+				"Desktop Icon", {"app": "dockethand", "label": "Dockethand", "link_to": WORKSPACE}
+			),
+			"workspace sidebars": _matching(
+				"Workspace Sidebar", {"app": "dockethand", "module": MODULE, "title": named}
+			),
+			"workspace sidebar items": _matching(
+				"Workspace Sidebar Item", {"link_to": named}, ["parent", "link_to"]
+			),
+			"sidebars": _matching("Sidebar", {"app": "dockethand", "module": MODULE, "title": named}),
+			"sidebar items": _matching("Sidebar Item", {"link_to": named}, ["parent", "link_to"]),
+			"custom sidebars": _matching("Custom Sidebar", {"module": MODULE, "sidebar": named}),
+		}
+	)
 	kept = {
 		"role": frappe.get_all("Role", filters={"name": ROLE}, pluck="name"),
 		"role holders": _holders(),
 		"System Settings enable_mcp": frappe.db.get_single_value("System Settings", "enable_mcp"),
-		"other site config keys": sorted(
-			key for key in frappe.conf if key.startswith("dockethand") and key != REPLAY_KEY
-		),
-		"scheduled job types": frappe.get_all(
-			"Scheduled Job Type", filters={"method": ["like", "dockethand.%"]}, pluck="name"
-		),
-		"files attached to Dockethand records": frappe.db.count(
-			"File", {"attached_to_doctype": ["like", "Dockethand%"]}
-		),
-		"custom permissions": frappe.db.count("Custom DocPerm", {"parent": ["like", "Dockethand%"]}),
-		"versions": frappe.db.count("Version", {"ref_doctype": ["like", "Dockethand%"]}),
-		"comments": frappe.db.count("Comment", {"reference_doctype": ["like", "Dockethand%"]}),
-		"deleted documents": frappe.db.count(
-			"Deleted Document", {"deleted_doctype": ["like", "Dockethand%"]}
-		),
+		"versions": frappe.db.count("Version", {"ref_doctype": named}),
+		"deleted documents": frappe.db.count("Deleted Document", {"deleted_doctype": named}),
 	}
 	print("Left after uninstall that must be gone:")
 	for name, value in must_go.items():
@@ -196,6 +228,30 @@ def leftovers() -> list[str]:
 	for name, value in kept.items():
 		print(f"  {name}: {'none' if value in (None, []) else value}")
 	return [f"still there after uninstall: {name} ({value})" for name, value in must_go.items() if value]
+
+
+def present() -> list[str]:
+	"""The same list as `leftovers`, taken while the app is installed, so the log shows what the
+	uninstall had to remove. Never fails."""
+	leftovers()
+	return []
+
+
+def remove_row(doctype: str) -> list[str]:
+	settings = frappe.get_single(SETTINGS)
+	if doctype not in [row.document_type for row in settings.allowed_doctypes]:
+		return [f"{doctype} is not on the allowlist to remove"]
+	settings.allowed_doctypes = [row for row in settings.allowed_doctypes if row.document_type != doctype]
+	settings.save(ignore_permissions=True)
+	frappe.db.commit()
+	print(f"Removed {doctype} from the allowlist")
+	return []
+
+
+def row_gone(doctype: str) -> list[str]:
+	rows = [row.document_type for row in frappe.get_single(SETTINGS).allowed_doctypes]
+	print(f"Record types on the allowlist: {rows}")
+	return [f"{doctype} is back on the allowlist"] if doctype in rows else []
 
 
 def fresh() -> list[str]:
@@ -229,17 +285,20 @@ COMMANDS = {
 	"fingerprint": fingerprint,
 	"prepare-uninstall": prepare_uninstall,
 	"leftovers": leftovers,
+	"present": present,
+	"remove-row": remove_row,
+	"row-gone": row_gone,
 	"fresh": fresh,
 }
 
 
 def main() -> int:
-	command, site = sys.argv[1], sys.argv[2]
+	command, site, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 	frappe.init(site=site, sites_path="sites")
 	frappe.connect()
 	frappe.set_user("Administrator")
 	try:
-		problems = COMMANDS[command]()
+		problems = COMMANDS[command](*args)
 	finally:
 		frappe.db.rollback()
 		frappe.destroy()

@@ -8,15 +8,23 @@ set -euo pipefail
 source /tmp/dockethand/.github/scripts/bench-common.sh
 
 site=$1
+# Captured first: grep -q stops reading early, which fails the pipeline under pipefail.
+installed() {
+	local apps
+	apps=$(bench --site "$site" list-apps)
+	grep -q '^dockethand[[:space:]]' <<<"$apps"
+}
+
 echo "::group::Give the site a stored API key, a role holder and the replay switch"
 facts lifecycle_facts.py prepare-uninstall "$site"
 bench --site "$site" set-config -p dockethand_replay 1
+echo "Before the uninstall:"
+facts lifecycle_facts.py present "$site"
 
 # Frappe runs the uninstall hooks on a dry run too; it must change nothing.
 stage "uninstall-app --dry-run changes nothing"
 bench --site "$site" uninstall-app dockethand --dry-run
-bench --site "$site" list-apps | grep -q '^dockethand[[:space:]]' \
-	|| { echo "::error::A dry run uninstalled Dockethand"; exit 1; }
+installed || { echo "::error::A dry run uninstalled Dockethand"; exit 1; }
 jq -e '.dockethand_replay == 1' "sites/$site/site_config.json" >/dev/null \
 	|| { echo "::error::A dry run cleared the replay switch"; exit 1; }
 marker=$(bench --site "$site" execute frappe.db.get_default --args '["dockethand_allowlists_seeded"]')
@@ -24,13 +32,20 @@ marker=$(bench --site "$site" execute frappe.db.get_default --args '["dockethand
 
 stage "Uninstall Dockethand"
 bench --site "$site" uninstall-app dockethand --yes --no-backup
-if bench --site "$site" list-apps | grep -q '^dockethand[[:space:]]'; then
+if installed; then
 	echo "::error::Dockethand is still installed on $site"
 	exit 1
 fi
 
 stage "What the uninstall left"
 facts lifecycle_facts.py leftovers "$site" || { echo "::error::The uninstall left things it should have removed"; exit 1; }
+
+# Releases up to 0.4.0 left the allowlists marker behind; installing this one must still add the
+# default allowlists.
+stage "Leave a marker as releases up to 0.4.0 did"
+bench --site "$site" execute frappe.db.set_default --args '["dockethand_allowlists_seeded", "1"]'
+marker=$(bench --site "$site" execute frappe.db.get_default --args '["dockethand_allowlists_seeded"]')
+[ "$marker" = 1 ] || { echo "::error::Could not leave a marker (got '$marker')"; exit 1; }
 
 stage "Install it again: the site starts as a first install does"
 bench --site "$site" install-app dockethand

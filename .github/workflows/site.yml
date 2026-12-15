@@ -211,10 +211,10 @@ jobs:
         if: always()
         run: docker rm -f bench db redis
 
-  # A site on the previous release, with an administrator's changes, moved to this commit with the
-  # install guide's section 10 steps.
+  # A site on v0.3.1, with an administrator's changes, moved to this commit with the install guide's
+  # section 10 steps, then `install-app --force` over it.
   upgrade:
-    name: Upgrade from the previous release
+    name: Upgrade from v0.3.1
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

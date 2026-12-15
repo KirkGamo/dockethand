@@ -4,12 +4,21 @@
 # the site. Runs inside the frappe/erpnext image (bench-common.sh). The workflow tags the commit under
 # test as ci-under-test in the checkout, which plays the part of the upstream repository.
 #   .github/scripts/upgrade.sh SITE FROM_TAG
+# Once the upgrade itself has run, every check runs and reports even if an earlier one failed, and
+# the script fails at the end if any did.
 set -euo pipefail
 source /tmp/dockethand/.github/scripts/bench-common.sh
 
 site=$1
 from=$2
 target=ci-under-test
+# Taken off the allowlist before `install-app --force`; the security check does not need it.
+force_row="Delivery Note"
+failed=0
+fail() {
+	echo "::error::$*"
+	failed=1
+}
 
 echo "::group::Get Dockethand $from and install it"
 configure_bench
@@ -37,22 +46,37 @@ bench --site "$site" migrate
 [ "$(git -C apps/dockethand rev-parse HEAD)" = "$(git -C "$checkout" rev-parse HEAD)" ] \
 	|| { echo "::error::apps/dockethand is not at the commit under test"; exit 1; }
 
-stage "A second migrate changes nothing"
+stage "Migrate a second time"
 facts lifecycle_facts.py fingerprint "$site" >/tmp/after-upgrade.json
 bench --site "$site" migrate
 facts lifecycle_facts.py fingerprint "$site" >/tmp/after-second-migrate.json
-if ! diff -u /tmp/after-upgrade.json /tmp/after-second-migrate.json; then
-	echo "::error::The second migrate changed what the diff above shows"
-	exit 1
-fi
-cat /tmp/after-second-migrate.json
 
-stage "The administrator's changes survived and the new release's pieces are there"
-facts lifecycle_facts.py customised "$site" || { echo "::error::The upgrade lost an administrator's change"; exit 1; }
-facts site_facts.py installed "$site"
-facts site_facts.py plain "$site"
+stage "The administrator's changes survived both migrates"
+facts lifecycle_facts.py customised "$site" || fail "A migrate lost an administrator's change"
+
+stage "The second migrate changed nothing"
+if diff -u /tmp/after-upgrade.json /tmp/after-second-migrate.json; then
+	cat /tmp/after-second-migrate.json
+else
+	fail "The second migrate changed what the diff above shows"
+fi
+
+stage "The new release's pieces are there"
+facts site_facts.py installed "$site" || fail "The upgraded site is missing a piece of the app"
+facts site_facts.py plain "$site" || fail "The upgraded site is missing a piece of the app"
 
 stage "Security check on the upgraded site"
-SECURITY_CHECK_IN_BENCH=1 bash "$scripts/security-check.sh" "$site" "$PLAIN_SITE_SECURITY_CHECKS" "$DEMO_SITE_SECURITY_CHECKS"
+SECURITY_CHECK_IN_BENCH=1 bash "$scripts/security-check.sh" "$site" "$PLAIN_SITE_SECURITY_CHECKS" \
+	"$DEMO_SITE_SECURITY_CHECKS" || failed=1
+
+# install-app --force runs the install hooks again on a site that has the app; an allowlist row the
+# administrator removed must stay removed.
+stage "install-app --force keeps a removed allowlist row removed"
+facts lifecycle_facts.py remove-row "$site" "$force_row"
+bench --site "$site" install-app dockethand --force
+facts lifecycle_facts.py row-gone "$site" "$force_row" || fail "install-app --force put $force_row back on the allowlist"
+facts lifecycle_facts.py customised "$site" || fail "install-app --force lost an administrator's change"
 echo "::endgroup::"
+
+[ "$failed" = 0 ] || exit 1
 echo "Dockethand $from on $site upgraded to $(git -C apps/dockethand rev-parse --short HEAD)"
