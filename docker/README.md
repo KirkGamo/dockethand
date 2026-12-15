@@ -159,16 +159,18 @@ The "Site checks" workflow (`.github/workflows/site.yml`) runs on every pull req
 
 1. writes `docker/.env` from `docker/.env.example` with throwaway passwords made for the run and masked in the log, and the model keys empty;
 2. builds the image and runs `up -d`, which creates and seeds the demo site from nothing; if `create-site` fails or takes more than 20 minutes, the job prints its log and stops;
-3. runs the security check on the demo site in replay mode (with no model key, `send_message` refuses every message as not configured before it checks whose conversation it is for) and requires a last line saying every check passed;
+3. runs the security check on the demo site in replay mode (with no model key, `send_message` refuses every message as not configured before it checks whose conversation it is for) and requires a last line saying every check passed, with at least as many checks as `DEMO_SITE_SECURITY_CHECKS` in the workflow (143 today; it is raised when checks are added, so a run that shrinks fails);
 4. runs the replay rehearsal of the ten demo prompts (replay on, then off again) and fails if any prompt fails; the transcript is kept as the `site-checks` artifact;
 5. runs the browser smoke test with the runner's Chrome; its output is kept in the same artifact;
 6. checks that no turn on the demo site was answered by a model and that some were replayed;
-7. adds `plain.localhost` with `extra-site add`, checks that Dockethand is installed there, that the "Dockethand usage" workspace exists and that the Settings form's list of missing pieces can be read, then runs the security check on that site, also in replay mode, which must exit 0;
-8. always prints `ps -a`, prints the last 150 lines of every service's log when a step failed, and removes the stack with `down -v` (the runner is thrown away anyway).
+7. adds `plain.localhost` with `extra-site add`, checks that Dockethand is installed there, that the "Dockethand usage" workspace and the Dockethand User role exist, that Dockethand Settings has its defaults, that Frappe's own MCP server is off and that the Settings form's list of missing pieces can be read, then runs the security check on that site, also in replay mode, which must exit 0;
+8. always prints `ps -a`, prints the last 150 lines of every service's log when a step failed, copies the bench's `logs/` folder and every service's output into the artifact with the run's passwords replaced by their names, and removes the stack with `down -v` (the runner is thrown away anyway).
 
-The second job, "bench get-app", proves the install guide's route on the stock `frappe/erpnext:v16.63.0` image with MariaDB and Redis beside it: `bench get-app` from the checked-out commit (not from GitHub, so the change under test is what gets installed), `bench new-site` with ERPNext, then `bench --site <site> install-app dockethand`, and checks that the app is listed, its assets are built and the usage workspace exists.
+The second job, "bench get-app", proves the install guide's route on the stock `frappe/erpnext:v16.63.0` image with MariaDB and Redis beside it: `bench get-app` from the checked-out commit (not from GitHub, so the change under test is what gets installed), `bench new-site` with ERPNext, then `bench --site <site> install-app dockethand`, and checks that the app is listed, its assets are built, the usage workspace and the Dockethand User role exist, Dockethand Settings has a provider and record types to read, and Frappe's own MCP server is off.
 
-The scripts the workflow calls are in `.github/scripts/`. A failed run's log names the step; the `site-checks` artifact has the rehearsal transcript and the smoke test's output.
+The scripts the workflow calls are in `.github/scripts/`. A failed run's log names the step; the `site-checks` artifact has the rehearsal transcript, the smoke test's output and the logs.
+
+CI does not cover live models or the providers other than replay, migrating an existing site or `dockethand-reset`, PDFs, MCP clients or the D365 loaders. The get-app job proves the install only: it starts no worker and asks no question. Live rehearsals, `--mode live`, stay opt-in and are run by hand.
 
 ### Usage dashboard
 
