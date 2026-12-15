@@ -24,7 +24,7 @@ flowchart TB
     subgraph backend["backend container: Frappe web worker"]
         api["dockethand.api<br/>whitelisted endpoints"]
     end
-    subgraph worker["queue-dockethand container: RQ worker"]
+    subgraph worker["RQ worker: queue dockethand, or long"]
         job["dockethand.jobs.run_turn_job"]
         core["dockethand.agent<br/>loop, registry, prompt<br/>no Frappe imports"]
         clients["Model clients<br/>Gemini, Anthropic, scripted, replay"]
@@ -37,7 +37,7 @@ flowchart TB
     provider(["Model provider<br/>HTTPS, outbound only"])
 
     panel -- "POST send_message, confirm_action" --> api
-    api -- "enqueue on queue 'dockethand'" --> redis
+    api -- "enqueue on queue 'dockethand' or 'long'" --> redis
     redis --> job
     job --> core
     core --> clients
@@ -56,7 +56,7 @@ flowchart TB
 | ---------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Panel            | `dockethand/public/js/`, `dockethand/dockethand/page/dockethand/`                 | Launcher row and `Ctrl+J`, a resizable drawer and a full page with the user's conversations, streaming answer, activity line and trace, docket, receipt. Turn logic lives in plain modules (`turns.js`, `client.js`, `sessions.js`, `layout.js`, `markdown.js`) so it can be tested in Node. |
 | API              | `dockethand/api.py`                                                               | Accepts a message, applies the limits, creates the session and turn rows, queues the turn. Signs off, discards and deletes drafts. Returns a session for display.                                                                                                                            |
-| Queue and worker | `dockethand/jobs.py`, `docker/compose.yaml`                                       | A dedicated RQ queue, `dockethand`, served by its own worker container, so an answer never waits behind ERPNext's long jobs.                                                                                                                                                                 |
+| Queue and worker | `dockethand/jobs.py`, `queues.py`, `docker/compose.yaml`                          | A dedicated RQ queue, `dockethand`, served by its own worker container, so an answer never waits behind ERPNext's long jobs. A bench that does not declare that queue runs turns on `long`.                                                                                                  |
 | Agent core       | `dockethand/agent/`                                                               | The turn loop, limits, the provider-neutral client interface, the tool registry, the system prompt, event shapes and the pure sign-off rules. Imports nothing from Frappe.                                                                                                                   |
 | Model clients    | `dockethand/agent/openai_client.py`, `anthropic_client.py`, `llm.py`, `replay.py` | Gemini through its OpenAI-compatible endpoint over `httpx`; Anthropic through the official SDK; a scripted client for tests; a replay client that answers the demo prompts from a script.                                                                                                    |
 | Tools            | `dockethand/tools/`                                                               | Handlers that read and propose through the Frappe ORM. The arithmetic of the domain tools is in `domain.py`, which has no Frappe import.                                                                                                                                                     |
@@ -82,7 +82,7 @@ sequenceDiagram
     autonumber
     participant P as Panel
     participant A as dockethand.api
-    participant Q as Worker (queue dockethand)
+    participant Q as Worker (queue dockethand or long)
     participant L as Agent loop
     participant M as Model
     participant T as Tool
