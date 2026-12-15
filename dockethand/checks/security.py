@@ -17,6 +17,7 @@ import frappe
 import frappe.client
 from frappe.utils.password import set_encrypted_password
 
+import dockethand.readiness as readiness
 from dockethand import api, usage
 from dockethand.access import DOCKETHAND_USER_ROLE, store_writes
 from dockethand.agent import actions
@@ -1463,7 +1464,7 @@ def checks() -> list[tuple[str, Callable[[], str]]]:
 			),
 		),
 	]
-	return items + write_checks() + mcp_checks() + usage_checks()
+	return items + write_checks() + mcp_checks() + usage_checks() + readiness_checks()
 
 
 # The usage dashboard (dockethand/usage.py, dockethand/demo/steps/usage.py) counts every user's activity,
@@ -1563,6 +1564,39 @@ def usage_checks() -> list[tuple[str, Callable[[], str]]]:
 	items.append(
 		("Administrator: usage cards and charts answer", lambda: _as("Administrator", _usage_methods_answer))
 	)
+	return items
+
+
+# The checklist on Dockethand Settings (dockethand/readiness.py) describes the site's set-up, so only a
+# System Manager may read it, and it says whether a key is present, never what it is.
+CHECKLIST_KEY = "dockethand-security-check-key"
+
+
+def _checklist_shows_no_key() -> str:
+	frappe.set_user("Administrator")
+	before = load_config().api_key
+	set_encrypted_password(SETTINGS, SETTINGS, CHECKLIST_KEY, "api_key")
+	# Switched off, so the answer has a sentence in it to search.
+	frappe.db.set_single_value(SETTINGS, "enabled", 0)
+	frappe.set_user(MANAGING_DIRECTOR)
+	expect("System Manager" in frappe.get_roles(), "the managing director is not a System Manager")
+	expect(load_config().api_key == CHECKLIST_KEY, "the stored key was not read back")
+	answer = json.dumps(readiness.missing_pieces())
+	expect([piece["code"] for piece in json.loads(answer)][:1] == ["disabled"], "disabled not listed")
+	for key in (CHECKLIST_KEY, before):
+		expect(not key or key not in answer, "a key value is in the answer")
+	return f"{len(json.loads(answer))} pieces, no key value"
+
+
+def readiness_checks() -> list[tuple[str, Callable[[], str]]]:
+	items: list[tuple[str, Callable[[], str]]] = [
+		(
+			f"{label}: settings checklist refused",
+			lambda user=user: _as(user, lambda: raises(frappe.PermissionError, readiness.missing_pieces)),
+		)
+		for label, user in (("Dockethand User", OWNER), ("supervisor", SUPERVISOR), ("Guest", "Guest"))
+	]
+	items.append(("System Manager: settings checklist holds no key value", _checklist_shows_no_key))
 	return items
 
 
