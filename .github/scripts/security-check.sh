@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs Dockethand's security check on one site of the Compose stack and prints its output.
-#   .github/scripts/security-check.sh SITE [--every-check]
+#   .github/scripts/security-check.sh SITE [--every-check AT_LEAST]
 # Fails when the check exits non-zero. With --every-check it also fails unless the last line says
-# that every check passed ("N of N checks passed" and nothing skipped) and no line starts with FAIL,
-# which is what the demo site must show.
+# that every check passed ("N of N checks passed" and nothing skipped), N is at least AT_LEAST, and no
+# line starts with FAIL, which is what the demo site must show. The floor catches a check run that
+# shrinks, such as checks that stop being collected.
 #
 # The job has no model key, and send_message refuses with not_configured before it looks at whose
 # conversation a message is for, so the checks that another user is refused would see not_configured
@@ -13,6 +14,7 @@ set -uo pipefail
 
 site=$1
 mode=${2:-}
+at_least=${3:-}
 out=$(mktemp)
 
 bench() {
@@ -39,9 +41,17 @@ if [ "$status" -ne 0 ]; then
 fi
 
 if [ "$mode" = "--every-check" ]; then
+	if ! [[ $at_least =~ ^[0-9]+$ ]]; then
+		echo "::error::--every-check needs the least number of checks"
+		exit 2
+	fi
 	last=$(grep -v '^[[:space:]]*$' "$out" | tail -n 1)
 	if ! [[ $last =~ ^([0-9]+)\ of\ ([0-9]+)\ checks\ passed$ ]] || [ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]; then
 		echo "::error::The security check on $site did not end with every check passed: $last"
+		exit 1
+	fi
+	if [ "${BASH_REMATCH[2]}" -lt "$at_least" ]; then
+		echo "::error::The security check on $site ran ${BASH_REMATCH[2]} checks, fewer than the $at_least it must run"
 		exit 1
 	fi
 	if grep -q '^FAIL' "$out"; then
