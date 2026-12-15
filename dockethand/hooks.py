@@ -71,7 +71,6 @@ after_install = [
 	"dockethand.usage_workspace.ensure_usage_workspace",
 ]
 after_migrate = [
-	"dockethand.install.clear_allowlists_marker",
 	"dockethand.settings.ensure_defaults",
 	"dockethand.usage_workspace.ensure_usage_workspace_on_migrate",
 ]
