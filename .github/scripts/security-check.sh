@@ -1,61 +1,53 @@
 #!/usr/bin/env bash
-# Runs Dockethand's security check on one site of the Compose stack and prints its output.
-#   .github/scripts/security-check.sh SITE [--every-check AT_LEAST]
-# Fails when the check exits non-zero. With --every-check it also fails unless the last line says
-# that every check passed ("N of N checks passed" and nothing skipped), N is at least AT_LEAST, and no
-# line starts with FAIL, which is what the demo site must show. The floor catches a check run that
-# shrinks, such as checks that stop being collected.
-#
-# The job has no model key, and send_message refuses with not_configured before it looks at whose
-# conversation a message is for, so the checks that another user is refused would see not_configured
-# instead of not_found. Replay lets Dockethand answer without a key, so the check runs in replay mode;
-# replay is put back as it was afterwards.
+# Runs Dockethand's security check on one site of the Compose stack, prints its output and fails
+# unless the check exits 0, no line starts with FAIL, and the last line says every check that ran
+# passed ("N of N checks passed", then ", M skipped (reason)" when some were skipped).
+#   .github/scripts/security-check.sh SITE RAN_AT_LEAST [TOTAL_AT_LEAST]
+# N must be at least RAN_AT_LEAST. Without TOTAL_AT_LEAST nothing may be skipped, which is what the
+# demo site must show. With it, checks may be skipped but N + M must be at least TOTAL_AT_LEAST, so a
+# check cannot vanish from the run, or slip into the skipped ones, unnoticed.
 set -uo pipefail
 
 site=$1
-mode=${2:-}
-at_least=${3:-}
+ran_at_least=$2
+total_at_least=${3:-}
 out=$(mktemp)
 
-bench() {
-	docker compose -f docker/compose.yaml exec -T backend bench --site "$site" "$@"
-}
-
-if bench dockethand-replay status | grep -q 'Replay is on\b'; then
-	was_on=1
-else
-	was_on=0
-	bench dockethand-replay on || exit 1
-fi
-
-bench execute dockethand.checks.security.run | tee "$out"
+docker compose -f docker/compose.yaml exec -T backend \
+	bench --site "$site" execute dockethand.checks.security.run | tee "$out"
 status=${PIPESTATUS[0]}
-
-if [ "$was_on" = 0 ]; then
-	bench dockethand-replay off || exit 1
-fi
-
 if [ "$status" -ne 0 ]; then
 	echo "::error::The security check on $site exited $status"
 	exit 1
 fi
+if grep -q '^FAIL' "$out"; then
+	echo "::error::The security check on $site printed a FAIL line"
+	exit 1
+fi
 
-if [ "$mode" = "--every-check" ]; then
-	if ! [[ $at_least =~ ^[0-9]+$ ]]; then
-		echo "::error::--every-check needs the least number of checks"
-		exit 2
-	fi
-	last=$(grep -v '^[[:space:]]*$' "$out" | tail -n 1)
-	if ! [[ $last =~ ^([0-9]+)\ of\ ([0-9]+)\ checks\ passed$ ]] || [ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]; then
-		echo "::error::The security check on $site did not end with every check passed: $last"
+last=$(grep -v '^[[:space:]]*$' "$out" | tail -n 1)
+if ! [[ $last =~ ^([0-9]+)\ of\ ([0-9]+)\ checks\ passed(,\ ([0-9]+)\ skipped\ \(.+\))?$ ]]; then
+	echo "::error::The security check on $site did not end with a summary of checks passed: $last"
+	exit 1
+fi
+passed=${BASH_REMATCH[1]}
+ran=${BASH_REMATCH[2]}
+skipped=${BASH_REMATCH[4]:-0}
+
+if [ "$passed" != "$ran" ]; then
+	echo "::error::On $site only $passed of $ran checks passed"
+	exit 1
+fi
+if [ "$ran" -lt "$ran_at_least" ]; then
+	echo "::error::The security check on $site ran $ran checks, fewer than the $ran_at_least it must run"
+	exit 1
+fi
+if [ -z "$total_at_least" ]; then
+	if [ "$skipped" -ne 0 ]; then
+		echo "::error::The security check on $site skipped some checks ($skipped); none may be skipped here"
 		exit 1
 	fi
-	if [ "${BASH_REMATCH[2]}" -lt "$at_least" ]; then
-		echo "::error::The security check on $site ran ${BASH_REMATCH[2]} checks, fewer than the $at_least it must run"
-		exit 1
-	fi
-	if grep -q '^FAIL' "$out"; then
-		echo "::error::The security check on $site printed a FAIL line"
-		exit 1
-	fi
+elif [ $((ran + skipped)) -lt "$total_at_least" ]; then
+	echo "::error::The security check on $site ran and skipped $((ran + skipped)) checks, fewer than the $total_at_least there are"
+	exit 1
 fi

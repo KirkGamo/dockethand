@@ -33,9 +33,11 @@ concurrency:
 
 env:
   COMPOSE: docker compose -f docker/compose.yaml
-  # The fewest checks the security check must run on the demo site, so a run that shrinks fails.
-  # It only ever goes up: raise it when checks are added.
+  # The fewest checks the security check must run on the demo site, and on the second site, which has
+  # no demo data and skips the checks that need it; there, run and skipped together must reach the
+  # demo site's floor. A run that shrinks fails. Both only ever go up: raise them when checks are added.
   DEMO_SITE_SECURITY_CHECKS: 143
+  PLAIN_SITE_SECURITY_CHECKS: 89
 
 jobs:
   site:
@@ -99,7 +101,7 @@ jobs:
           exit 1
 
       - name: Security check on the demo site
-        run: bash .github/scripts/security-check.sh dockethand.localhost --every-check "$DEMO_SITE_SECURITY_CHECKS"
+        run: bash .github/scripts/security-check.sh dockethand.localhost "$DEMO_SITE_SECURITY_CHECKS"
 
       - name: Replay rehearsal of the ten demo prompts
         run: |
@@ -133,10 +135,9 @@ jobs:
           $COMPOSE exec -T backend env/bin/python - plain plain.localhost < .github/scripts/site_facts.py
           $COMPOSE exec -T backend env/bin/python - installed plain.localhost < .github/scripts/site_facts.py
 
-      # Needs the security check that runs on any site (#112, issue #76); on a site without the demo it runs the
-      # checks that need only the app and skips the rest.
+      # On a site without the demo the check runs what needs only the app and skips the rest.
       - name: Security check on the second site
-        run: bash .github/scripts/security-check.sh plain.localhost
+        run: bash .github/scripts/security-check.sh plain.localhost "$PLAIN_SITE_SECURITY_CHECKS" "$DEMO_SITE_SECURITY_CHECKS"
 
       - name: Services
         if: always()
