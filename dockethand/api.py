@@ -19,6 +19,7 @@ from dockethand.boot import is_demo_site
 from dockethand.codec import dumps, loads
 from dockethand.context import system_prompt, user_context
 from dockethand.failures import failure_message
+from dockethand.queues import enqueue_turn
 from dockethand.realtime import CACHE_GRACE_SECONDS, read_snapshot, request_stop
 from dockethand.settings import Config, load_config
 from dockethand.starter_prompts import Needs, select_prompts
@@ -33,7 +34,6 @@ DEAD_TURN_GRACE_SECONDS = 60
 # The worker kills a turn's job at its timeout plus this, before the turn can be called dead, so a
 # dead turn never has a live job still writing to it.
 JOB_GRACE_SECONDS = 45
-TURN_QUEUE = "dockethand"
 # A send repeated with the same client_ref within this window is the same message, not a new one.
 REPLAY_WINDOW = timedelta(minutes=5)
 TITLE_LENGTH = 80
@@ -299,12 +299,8 @@ def send_message(
 		)
 		frappe.db.set_value(SESSION, session, {"running_turn": turn, "last_message_at": to_db(now)})
 
-	frappe.enqueue(
-		"dockethand.jobs.run_turn_job",
-		queue=TURN_QUEUE,
+	enqueue_turn(
 		timeout=config.limits.turn_timeout_seconds + JOB_GRACE_SECONDS,
-		# The job must not start before this request's transaction is committed.
-		enqueue_after_commit=True,
 		session=session,
 		turn=turn,
 		previous_turn=previous_turn,
