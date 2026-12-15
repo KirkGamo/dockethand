@@ -263,7 +263,6 @@ def item(code: str, **changes: Any) -> dict[str, Any]:
 		"buying_cost_center": None,
 		"selling_cost_center": None,
 		"reorder_warehouse": None,
-		"reorder_level": None,
 	}
 	return values | changes
 
@@ -333,7 +332,12 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	monkeypatch.setattr(
 		module.writes, "price_list_rate", lambda code, unit, price_list, today, party: fake.prices.get(code)
 	)
-	monkeypatch.setattr(module.writes, "reorder_check", lambda item, adding, this: fake.reorder)
+	fake.reorder_at = []
+	monkeypatch.setattr(
+		module.writes,
+		"reorder_check",
+		lambda item, adding, this, warehouse: fake.reorder_at.append(warehouse) or fake.reorder,
+	)
 	monkeypatch.setattr(module.writes, "digest", lambda doc: {"grand_total": doc.grand_total})
 	yield fake
 	sys.modules.pop("dockethand.tools.changes", None)
@@ -646,6 +650,8 @@ def test_the_reorder_check_runs_for_a_changed_order_quantity(stub: types.ModuleT
 	assert build().notes == ["This order brings projected stock above the reorder level."]
 	stub.reorder = ("Still below the reorder level.", None)
 	assert build().warnings == ["Still below the reorder level."]
+	# Measured where the changed line goes, not wherever the item's reorder level happens to be kept.
+	assert stub.reorder_at == ["Consumables Store - TRS", "Consumables Store - TRS"]
 
 
 def two_line_order(stub: types.ModuleType) -> None:
@@ -655,6 +661,25 @@ def two_line_order(stub: types.ModuleType) -> None:
 			bolt_row(name="row2", item_code="FAS-M20-NUT", item_name="M20 nut", qty=2000, rate=0.45),
 		]
 	)
+
+
+def test_each_changed_quantity_is_checked_where_its_own_line_goes(stub: types.ModuleType) -> None:
+	stub.docs[ORDER] = order_doc(
+		items=[
+			bolt_row(),
+			bolt_row(
+				name="row2",
+				item_code="FAS-M20-NUT",
+				item_name="M20 nut",
+				qty=2000,
+				rate=0.45,
+				warehouse="Raw Steel Yard - TRS",
+			),
+		]
+	)
+	stub.items["FAS-M20-NUT"] = item("FAS-M20-NUT", item_name="M20 nut")
+	build(lines=[{"item": "FAS-M20-60", "quantity": 2500}, {"item": "FAS-M20-NUT", "quantity": 2500}])
+	assert stub.reorder_at == ["Consumables Store - TRS", "Raw Steel Yard - TRS"]
 
 
 def test_removing_a_line_keeps_the_others(stub: types.ModuleType) -> None:

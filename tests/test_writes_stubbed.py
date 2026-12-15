@@ -496,7 +496,10 @@ def request_tool(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> typ
 	monkeypatch.setattr(
 		module,
 		"find_record",
-		lambda doctype, text, fields=None: {"name": "PROJ-0002", "project_name": "Harbour Warehouse"},
+		lambda doctype, text, fields=None, within=None: {
+			"name": "PROJ-0002",
+			"project_name": "Harbour Warehouse",
+		},
 	)
 	monkeypatch.setattr(module, "project_site_store", lambda project: module.reads["store"])
 	monkeypatch.setattr(
@@ -505,7 +508,9 @@ def request_tool(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> typ
 	monkeypatch.setattr(module, "work_order_sources", lambda codes, company, project: module.reads["orders"])
 	monkeypatch.setattr(module, "bom_components", lambda codes: module.reads["components"])
 	monkeypatch.setattr(module, "purchase_packs", lambda codes: module.reads["packs"])
-	monkeypatch.setattr(module, "reorder_check", lambda item, quantity, this: (None, None))
+	# Every warehouse here is an enabled warehouse of the request's company.
+	monkeypatch.setattr(module, "usable_warehouse", lambda name, company: name in (YARD, STORE, SITE))
+	monkeypatch.setattr(module, "reorder_check", lambda item, quantity, this, warehouse: (None, None))
 	return module
 
 
