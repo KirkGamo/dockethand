@@ -2,8 +2,10 @@ name: Site checks
 
 # Builds the image, starts the Compose stack from nothing (the demo site seeds itself), then runs the
 # security check, the replay rehearsal of the ten demo prompts and the browser smoke test on the demo
-# site, and the security check on a second site with no demo data. No secrets and no model calls: the
-# job has no model keys, and the rehearsal and smoke test run in replay mode.
+# site, and the security check on a second site with no demo data. Beside it, on the stock ERPNext
+# image: install with `bench get-app`, uninstall and reinstall, and an upgrade from the previous
+# release. No secrets and no model calls: no job has model keys, and the rehearsal and smoke test run
+# in replay mode.
 
 on:
   pull_request:
@@ -173,11 +175,13 @@ jobs:
         run: $COMPOSE down -v --remove-orphans
 
   # The image above installs the app with `uv pip install -e` and `bench build`. This proves the
-  # install guide's way instead: `bench get-app` and `install-app` on the stock ERPNext image's bench.
+  # install guide's way instead, `bench get-app` and `install-app` on the stock ERPNext image's bench,
+  # and then its section 10's removal: uninstall, what that leaves, a reinstall that starts as a first
+  # install does, `bench remove-app`, and getting and installing the app again.
   get-app:
-    name: bench get-app
+    name: bench get-app and uninstall
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -190,34 +194,58 @@ jobs:
       - name: Name the checked-out commit's branch
         run: git checkout -B get-app-check
 
-      - name: Start MariaDB and Redis
-        run: |
-          admin=$(openssl rand -hex 16)
-          db=$(openssl rand -hex 16)
-          echo "::add-mask::$admin"
-          echo "::add-mask::$db"
-          echo "ADMIN_PASSWORD=$admin" >> "$GITHUB_ENV"
-          echo "DB_ROOT_PASSWORD=$db" >> "$GITHUB_ENV"
-          docker network create bench
-          docker run -d --name db --network bench -e MARIADB_ROOT_PASSWORD="$db" mariadb:11.8 \
-            --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci \
-            --skip-character-set-client-handshake --innodb-snapshot-isolation=OFF
-          docker run -d --name redis --network bench redis:6.2-alpine
-          for _ in $(seq 60); do
-            docker exec db healthcheck.sh --connect --innodb_initialized && exit 0
-            sleep 2
-          done
-          echo "::error::MariaDB did not start"
-          docker logs db
-          exit 1
+      - name: Start MariaDB, Redis and a stock ERPNext bench
+        run: bash .github/scripts/start-bench.sh
 
       - name: Get the app and install it on a new site
-        run: |
-          docker run --rm --network bench \
-            -v "$PWD:/tmp/dockethand:ro" \
-            -e ADMIN_PASSWORD -e DB_ROOT_PASSWORD \
-            frappe/erpnext:v16.63.0 bash /tmp/dockethand/.github/scripts/get-app.sh
+        run: docker exec bench bash /tmp/dockethand/.github/scripts/get-app.sh getapp.localhost
+
+      - name: Uninstall, reinstall, remove from the bench and install again
+        run: docker exec bench bash /tmp/dockethand/.github/scripts/uninstall.sh getapp.localhost
+
+      - name: Bench logs
+        if: failure()
+        run: docker exec bench bash -c 'tail -n 100 logs/*.log' || true
 
       - name: Tear down
         if: always()
-        run: docker rm -f db redis
+        run: docker rm -f bench db redis
+
+  # A site on the previous release, with an administrator's changes, moved to this commit with the
+  # install guide's section 10 steps.
+  upgrade:
+    name: Upgrade from the previous release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FROM_RELEASE: v0.3.1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The whole history, so the previous release's tag is there to get.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The checkout plays the upstream repository: the release is a tag in it, and the commit under
+      # test gets a tag of its own, as a new release would.
+      - name: Tag the commit under test
+        run: |
+          git rev-parse --verify "refs/tags/$FROM_RELEASE"
+          git tag -f ci-under-test
+
+      - name: Start MariaDB, Redis and a stock ERPNext bench
+        run: bash .github/scripts/start-bench.sh
+
+      - name: Install the previous release and upgrade to this commit
+        run: docker exec bench bash /tmp/dockethand/.github/scripts/upgrade.sh upgrade.localhost "$FROM_RELEASE"
+
+      - name: Bench logs
+        if: failure()
+        run: docker exec bench bash -c 'tail -n 100 logs/*.log' || true
+
+      - name: Tear down
+        if: always()
+        run: docker rm -f bench db redis
