@@ -140,7 +140,7 @@ On a busy site, a question can still wait: if a long job, such as a big report o
 2. Run a worker for it.
     - **Development** (`bench start`): nothing is required. The Procfile's general `worker: bench worker` line names no queue, so after a restart it serves every declared queue, `dockethand` included. That one worker also runs the long jobs, though, so for a worker of Dockethand's own run `bench setup procfile`, which adds a `worker_dockethand: bench worker --queue dockethand …` line. It rewrites the whole `Procfile` (it asks first), so any hand edits there are lost.
     - **Production with supervisor**: run `bench setup supervisor`, which adds a program `<bench>-frappe-dockethand-worker` for each queue under `workers`, then `sudo supervisorctl reread` and `sudo supervisorctl update`. It rewrites `config/supervisor.conf` (it asks first), so any hand edits there are lost.
-    - **Production with systemd**: bench's systemd files do not include queues from `workers`, and `bench setup systemd` rewrites the files in `config/systemd`. Write your own unit, `/etc/systemd/system/<bench>-frappe-dockethand-worker@.service`, modelled on the bench's `<bench>-frappe-long-worker@.service` with `ExecStart=… worker --queue dockethand`, and add an `[Install]` section with `WantedBy=<bench>-workers.target` so it starts with the other workers. Then run `sudo systemctl daemon-reload` and `sudo systemctl enable --now <bench>-frappe-dockethand-worker@1.service`.
+    - **Production with systemd**: bench's systemd files do not include queues from `workers`, and `bench setup systemd` rewrites the files in `config/systemd`. Write your own unit, `/etc/systemd/system/<bench>-frappe-dockethand-worker@.service`, modelled on the bench's `<bench>-frappe-long-worker@.service`: keep its `PartOf=<bench>-workers.target`, so `bench restart` stops and starts it with the other workers and it never keeps running old code; set `ExecStart=… worker --queue dockethand`; and add an `[Install]` section with `WantedBy=<bench>-workers.target`, so it starts with the other workers. Then run `sudo systemctl daemon-reload` and `sudo systemctl enable --now <bench>-frappe-dockethand-worker@1.service`.
 
 3. Restart the web server and every worker. Each process reads the list of queues once, so until it restarts, questions keep going to `long`.
 
@@ -203,6 +203,8 @@ bench restart
 ```
 
 Replace `vX.Y.Z` with the release you are moving to, and migrate every site that has Dockethand. The migrate syncs the Dockethand User role and the custom fields, runs Dockethand's patches, fills in any settings field that has never been stored (your own values are kept), and creates the usage workspace again if it was deleted. It does not switch Frappe's MCP server off again. Check the release notes before updating.
+
+If you ever run `bench switch-to-branch`, name the apps, for example `bench switch-to-branch version-16 frappe erpnext`: with no apps named it tries every app in the bench, and it stops on Dockethand, which has no such branch.
 
 **Remove.**
 
