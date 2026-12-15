@@ -28,16 +28,24 @@ def turn_queue() -> str:
 
 
 def enqueue_turn(*, timeout: int, **kwargs: Any) -> None:
-	"""Queue a turn's job once the current transaction commits.
+	"""Queue a turn's job once the current transaction commits, with the turn's own timeout on either
+	queue.
 
-	The timeout is the turn's own, whichever queue takes the job, so the job still ends before the
-	turn could be called dead.
+	The turn's deadline runs from when the message was accepted, so time spent waiting in the queue
+	counts against it: a turn that waits longer than its timeout fails as timed out without calling
+	the model, and the panel may first show it as failed at its timeout plus 60 seconds. A bench that
+	wants turns never to wait behind ERPNext's jobs declares the `dockethand` queue and runs a worker
+	for it.
 	"""
+	queue = turn_queue()
 	frappe.enqueue(
 		"dockethand.jobs.run_turn_job",
-		queue=turn_queue(),
+		queue=queue,
 		timeout=timeout,
 		# The job must not start before this request's transaction is committed.
 		enqueue_after_commit=True,
+		# Someone is waiting for this answer: on the shared long queue it goes ahead of ERPNext's
+		# backlog of long jobs rather than behind it. On its own queue, turns keep their order.
+		at_front=queue == FALLBACK_QUEUE,
 		**kwargs,
 	)

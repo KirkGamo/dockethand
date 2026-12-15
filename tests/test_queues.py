@@ -58,6 +58,17 @@ def test_the_turn_keeps_its_own_timeout_on_either_queue(
 	assert kwargs["turn"] == "turn_a"
 
 
+@pytest.mark.parametrize(("declared", "at_front"), [(DEMO_QUEUES, False), (STANDARD_QUEUES, True)])
+def test_only_a_turn_on_the_shared_long_queue_jumps_the_backlog(
+	bench: types.SimpleNamespace, declared: dict[str, int], at_front: bool
+) -> None:
+	bench.queues = dict(declared)
+	queues = importlib.import_module("dockethand.queues")
+	queues.enqueue_turn(timeout=285, session="ses_a", turn="turn_a")
+	[(_, kwargs)] = bench.enqueued
+	assert kwargs["at_front"] is at_front
+
+
 @pytest.mark.parametrize(("declared", "expected"), [(DEMO_QUEUES, "dockethand"), (STANDARD_QUEUES, "long")])
 def test_send_message_queues_the_turn_with_its_timeout_plus_grace(
 	bench: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch, declared: dict[str, int], expected: str
