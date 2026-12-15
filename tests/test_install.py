@@ -121,7 +121,11 @@ def _registered(hook: object) -> list[str]:
 
 
 def test_install_hook_registers_the_switch_and_nothing_runs_it_again() -> None:
-	assert _registered(hooks.after_install) == ["dockethand.settings.ensure_defaults", SWITCH_OFF]
+	assert _registered(hooks.after_install) == [
+		"dockethand.settings.ensure_defaults",
+		SWITCH_OFF,
+		"dockethand.usage_workspace.ensure_usage_workspace",
+	]
 	for name in ("after_migrate", "before_migrate", "after_sync", "after_app_install"):
 		assert SWITCH_OFF not in _registered(getattr(hooks, name, []))
 	# An administrator who turns it back on is not overruled on save or by a patch.

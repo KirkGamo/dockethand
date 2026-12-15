@@ -280,37 +280,3 @@ def test_two_users_never_share_cached_figures():
 	assert "figures.summary_key(frappe.session.user)" in source
 	assert "SUMMARY_KEY" not in source
 	assert "frappe.cache.delete_keys(figures.SUMMARY_PREFIX)" in source
-
-
-def _assigned(path: Path, name: str) -> ast.expr:
-	tree = ast.parse(path.read_text(encoding="utf-8"))
-	return next(
-		node.value
-		for node in tree.body
-		if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets)
-	)
-
-
-def test_the_people_card_is_labelled_dockethand_users_and_an_old_card_is_renamed():
-	step = ROOT / "demo" / "steps" / "usage.py"
-	labels = [
-		card.elts[0].value
-		for group in _assigned(step, "CARD_GROUPS").elts
-		for card in group.elts[1].elts
-		if isinstance(card.elts[0], ast.Constant)
-	]
-	assert "Dockethand users" in labels
-	assert "People using Dockethand" not in labels
-	assert len(labels) == len({label.lower() for label in labels})
-	renamed = ast.literal_eval(_assigned(step, "RENAMED_CARDS"))
-	assert renamed == {"People using Dockethand": "Dockethand users"}
-	assert all(new in labels and old not in labels for old, new in renamed.items())
-	# The seed renames before it looks the cards up, so a re-seed finds one card, not two.
-	source = ast.unparse(
-		next(
-			f
-			for f in ast.parse(step.read_text(encoding="utf-8")).body
-			if getattr(f, "name", "") == "create_usage_dashboard"
-		)
-	)
-	assert source.index("rename_cards(tally)") < source.index("ensure_definition(")

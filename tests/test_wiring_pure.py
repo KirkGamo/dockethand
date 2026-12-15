@@ -288,8 +288,8 @@ def test_permission_hooks_cover_the_owned_doctypes() -> None:
 	owned = {"Dockethand Chat Session", "Dockethand Chat Turn", "Dockethand Action", "Dockethand Tool Log"}
 	assert set(hooks.has_permission) == owned
 	assert set(hooks.permission_query_conditions) == owned
-	assert hooks.after_migrate == "dockethand.settings.ensure_defaults"
-	assert hooks.after_install[0] == hooks.after_migrate
+	assert hooks.after_migrate[0] == "dockethand.settings.ensure_defaults"
+	assert hooks.after_install[0] == hooks.after_migrate[0]
 
 
 @pytest.mark.parametrize(

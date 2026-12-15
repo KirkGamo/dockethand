@@ -28,7 +28,6 @@ from dockethand.demo.steps import (
 	setup,
 	site,
 	story,
-	usage,
 	users,
 )
 
@@ -75,7 +74,6 @@ STEPS: list[Step] = [
 	Step("Buy sections in stock lengths", masters.set_purchase_lengths),
 	Step("Set the company branding", site.set_branding),
 	Step("Create the home workspace", site.create_home_workspace),
-	Step("Create the usage dashboard", usage.create_usage_dashboard),
 	Step("Arrange the sidebar", site.arrange_sidebar),
 	Step("Let Dockethand draft documents", site.allow_dockethand_writes),
 	Step("Let stock users trace heats", heats.let_stock_users_trace_heats),
