@@ -4,15 +4,35 @@
 # Fails when the check exits non-zero. With --every-check it also fails unless the last line says
 # that every check passed ("N of N checks passed" and nothing skipped) and no line starts with FAIL,
 # which is what the demo site must show.
+#
+# The job has no model key, and send_message refuses with not_configured before it looks at whose
+# conversation a message is for, so the checks that another user is refused would see not_configured
+# instead of not_found. Replay lets Dockethand answer without a key, so the check runs in replay mode;
+# replay is put back as it was afterwards.
 set -uo pipefail
 
 site=$1
 mode=${2:-}
 out=$(mktemp)
 
-docker compose -f docker/compose.yaml exec -T backend \
-	bench --site "$site" execute dockethand.checks.security.run | tee "$out"
+bench() {
+	docker compose -f docker/compose.yaml exec -T backend bench --site "$site" "$@"
+}
+
+if bench dockethand-replay status | grep -q 'Replay is on\b'; then
+	was_on=1
+else
+	was_on=0
+	bench dockethand-replay on || exit 1
+fi
+
+bench execute dockethand.checks.security.run | tee "$out"
 status=${PIPESTATUS[0]}
+
+if [ "$was_on" = 0 ]; then
+	bench dockethand-replay off || exit 1
+fi
+
 if [ "$status" -ne 0 ]; then
 	echo "::error::The security check on $site exited $status"
 	exit 1
