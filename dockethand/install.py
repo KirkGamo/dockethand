@@ -6,6 +6,7 @@ from frappe.defaults import clear_default
 
 from dockethand.settings import ALLOWLISTS_SEEDED, ensure_defaults
 
+MODULE = "Dockethand"
 SYSTEM_SETTINGS = "System Settings"
 FRAPPE_MCP_FIELD = "enable_mcp"
 FRAPPE_MCP_OFF_MESSAGE = (
@@ -19,14 +20,35 @@ def clear_allowlists_marker() -> None:
 	clear_default(key=ALLOWLISTS_SEEDED, parent="__default")
 
 
+def allowlists_marker_is_stale() -> bool:
+	"""Whether the allowlists marker was left by an earlier install of the app on this site.
+
+	Frappe creates the Dockethand Module Def when the app is installed, keeps it through
+	`install-app --force`, and deletes it on uninstall. A marker older than the Module Def was
+	therefore set before the app's last uninstall; one set after it belongs to this install. Whether
+	Dockethand Settings is stored cannot tell the two apart: Frappe saves every single doctype that
+	has no stored values (`installer.init_singles`) before it runs `after_install`.
+	"""
+	marker = frappe.db.get_value(
+		"DefaultValue", {"parent": "__default", "defkey": ALLOWLISTS_SEEDED}, "creation"
+	)
+	if not marker:
+		return False
+	installed = frappe.db.get_value("Module Def", MODULE, "creation")
+	return bool(installed) and marker < installed
+
+
 def fill_in_settings() -> None:
 	"""Fill in Dockethand Settings and add the default allowlists, at install.
 
-	An install always starts from new settings: uninstalling deletes Dockethand Settings with the rest
-	of the module. A marker left by an earlier install (releases up to 0.4.0 did not clear it on
-	uninstall) would otherwise keep the allowlists empty, so it is cleared first.
+	An install after an uninstall starts from new settings: uninstalling deletes Dockethand Settings
+	with the rest of the module. Releases up to 0.4.0 left the allowlists marker behind, which would
+	keep the new allowlists empty, so a stale marker is cleared first. On `install-app --force` over
+	a site that has the app the marker is current and stays, so allowlist rows an administrator
+	removed are not added back.
 	"""
-	clear_allowlists_marker()
+	if allowlists_marker_is_stale():
+		clear_allowlists_marker()
 	ensure_defaults()
 
 

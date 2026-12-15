@@ -15,6 +15,7 @@ class FakeSite:
 	def __init__(self) -> None:
 		self.installed_apps = ["frappe", "erpnext"]
 		self.calls: list[str] = []
+		self.read_only_config = False
 
 
 @pytest.fixture
@@ -24,7 +25,14 @@ def uninstall(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[types.ModuleTyp
 	fake.get_installed_apps = lambda: list(site.installed_apps)
 	fake.db = types.SimpleNamespace(commit=lambda: site.calls.append("commit"))
 	installer = types.ModuleType("frappe.installer")
-	installer.update_site_config = lambda key, value: site.calls.append(f"site config {key}={value}")
+
+	def update_site_config(key: str, value: str) -> None:
+		if site.read_only_config:
+			raise PermissionError(13, "Permission denied", "site_config.json")
+		site.calls.append(f"site config {key}={value}")
+
+	fake.local = types.SimpleNamespace(site="example.localhost")
+	installer.update_site_config = update_site_config
 	install = types.ModuleType("dockethand.install")
 	install.clear_allowlists_marker = lambda: site.calls.append("clear marker")
 	monkeypatch.setitem(sys.modules, "frappe", fake)
@@ -53,6 +61,18 @@ def test_a_dry_run_leaves_everything_because_the_app_is_still_installed(
 	module.after_uninstall()
 	assert site.calls == []
 	assert capsys.readouterr().out == ""
+
+
+def test_a_read_only_site_config_still_lets_the_uninstall_finish_and_says_what_to_run(
+	uninstall: tuple[types.ModuleType, FakeSite], capsys: pytest.CaptureFixture[str]
+) -> None:
+	module, site = uninstall
+	site.read_only_config = True
+	module.after_uninstall()
+	assert site.calls == ["clear marker", "commit"]
+	out = capsys.readouterr().out
+	assert f"bench --site example.localhost set-config {REPLAY_KEY} None" in out
+	assert "Permission denied" in out
 
 
 def test_the_hook_is_registered_for_uninstall_only() -> None:

@@ -4,6 +4,7 @@ import importlib
 import sys
 import types
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ class FakeSite:
 		# Site defaults as (parent, key) -> value, and the calls in the order they were made.
 		self.defaults: dict[tuple[str, str], str] = {}
 		self.calls: list[str] = []
+		# When the marker and the Dockethand Module Def were created, if they exist.
+		self.created: dict[str, datetime] = {}
 
 
 @pytest.fixture
@@ -60,8 +63,20 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[types.ModuleType,
 		site.calls.append("ensure_defaults" + (" (allowlists already seeded)" if seeded else ""))
 		site.defaults["__default", ALLOWLISTS_SEEDED] = "1"
 
+	def get_value(doctype: str, filters: Any, fieldname: str) -> datetime | None:
+		assert fieldname == "creation"
+		if doctype == "DefaultValue":
+			assert filters == {"parent": "__default", "defkey": ALLOWLISTS_SEEDED}
+			if ("__default", ALLOWLISTS_SEEDED) not in site.defaults:
+				return None
+			return site.created.get("marker")
+		assert (doctype, filters) == ("Module Def", "Dockethand")
+		return site.created.get("module")
+
 	fake.get_meta = get_meta
-	fake.db = types.SimpleNamespace(get_singles_dict=get_singles_dict, set_single_value=set_single_value)
+	fake.db = types.SimpleNamespace(
+		get_singles_dict=get_singles_dict, set_single_value=set_single_value, get_value=get_value
+	)
 	settings_module = types.ModuleType(SETTINGS_MODULE)
 	settings_module.clear_system_settings_cache = clear_cache
 	defaults_module = types.ModuleType("frappe.defaults")
@@ -160,11 +175,37 @@ def test_an_install_adds_the_allowlists_even_when_an_old_marker_was_left_behind(
 	install: tuple[types.ModuleType, FakeSite],
 ) -> None:
 	module, site = install
-	# Left by an uninstall of a release that did not clear it.
+	# Left by an uninstall of a release that did not clear it, before this install made the module.
 	site.defaults["__default", ALLOWLISTS_SEEDED] = "1"
+	site.created = {"marker": datetime(2026, 12, 1, 9), "module": datetime(2026, 12, 16, 9)}
 	module.fill_in_settings()
 	assert site.calls == [f"clear_default __default {ALLOWLISTS_SEEDED}", "ensure_defaults"]
 	assert site.defaults == {("__default", ALLOWLISTS_SEEDED): "1"}
+
+
+def test_install_force_on_a_site_with_the_app_keeps_the_marker_so_removed_rows_stay_removed(
+	install: tuple[types.ModuleType, FakeSite],
+) -> None:
+	module, site = install
+	# Set by this install's first run, after Frappe made the module; --force keeps the module.
+	site.defaults["__default", ALLOWLISTS_SEEDED] = "1"
+	site.created = {"module": datetime(2026, 12, 1, 9), "marker": datetime(2026, 12, 1, 9, 0, 5)}
+	module.fill_in_settings()
+	assert site.calls == ["ensure_defaults (allowlists already seeded)"]
+
+
+def test_a_first_install_has_no_marker_to_clear(install: tuple[types.ModuleType, FakeSite]) -> None:
+	module, site = install
+	site.created = {"module": datetime(2026, 12, 16, 9)}
+	module.fill_in_settings()
+	assert site.calls == ["ensure_defaults"]
+
+
+def test_a_marker_without_the_module_is_kept(install: tuple[types.ModuleType, FakeSite]) -> None:
+	module, site = install
+	site.defaults["__default", ALLOWLISTS_SEEDED] = "1"
+	site.created = {"marker": datetime(2026, 12, 1, 9)}
+	assert module.allowlists_marker_is_stale() is False
 
 
 def test_migrate_keeps_the_marker_so_removed_allowlist_rows_stay_removed() -> None:
