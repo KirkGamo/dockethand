@@ -76,6 +76,8 @@ The unit tests run without Frappe: `pytest` for Python and `node --test "tests/j
 
 You need ERPNext 16.63 or later on Frappe 16.60 or later (both below 17, Python 3.14) on a bench you manage, and a model key or endpoint. [docs/install.md](docs/install.md) covers getting and installing the app, first setup, roles, the allowlists, background workers, checking it works, troubleshooting, updating and removing. Those steps have not yet been followed on a standard bench outside this project's Docker image.
 
+Contributing, security reporting and release history: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
+
 ## Demo users
 
 Every demo user signs in with the `DEMO_USER_PASSWORD` value in `docker/.env` (the default is in `docker/.env.example`). All four hold the Dockethand User role; what Dockethand can show each of them is what their ERPNext roles allow.

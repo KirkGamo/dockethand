@@ -210,9 +210,17 @@ def parse_date(text: str | None, today: date, what: str) -> date | None:
 	return value
 
 
+DEFAULT_FIELDS = ("default_warehouse", "default_supplier", "buying_cost_center", "selling_cost_center")
+
+
 def item_details(codes: list[str], company: str) -> dict[str, dict[str, Any]]:
 	"""Per item: name, description, unit, lead time, the company's defaults (warehouse, supplier,
-	cost centres) and its first reorder rule."""
+	cost centres), its first reorder rule and the reorder level kept for each warehouse.
+
+	The item, its defaults and its reorder rules are three reads, so no limit on a joined read can drop
+	a reorder rule of an item with many of either; the child reads return every row of these items.
+	They filter on the parent type and field as well as the name: Item Default is also a table of Brand
+	and Item Group, and `parent_doctype` alone does not keep a brand named like an item out."""
 	rows = frappe.get_list(
 		"Item",
 		filters={"name": ["in", codes]},
@@ -225,43 +233,56 @@ def item_details(codes: list[str], company: str) -> dict[str, dict[str, Any]]:
 			"is_stock_item",
 			"is_purchase_item",
 			"is_sales_item",
-			"item_defaults.company as company",
-			"item_defaults.default_warehouse as default_warehouse",
-			"item_defaults.default_supplier as default_supplier",
-			"item_defaults.buying_cost_center as buying_cost_center",
-			"item_defaults.selling_cost_center as selling_cost_center",
-			"reorder_levels.warehouse as reorder_warehouse",
-			"reorder_levels.warehouse_reorder_level as reorder_level",
 		],
-		limit=len(codes) * 8,
+		limit=len(codes),
 	)
-	details: dict[str, dict[str, Any]] = {}
-	for row in rows:
-		entry = details.setdefault(
-			row["name"],
-			{
-				"name": row["name"],
-				"item_name": row["item_name"],
-				"description": row.get("description") or row["item_name"],
-				"stock_uom": row["stock_uom"],
-				"lead_time_days": int(row.get("lead_time_days") or 0),
-				"is_stock_item": bool(row.get("is_stock_item")),
-				"is_purchase_item": bool(row.get("is_purchase_item")),
-				"is_sales_item": bool(row.get("is_sales_item")),
-				"default_warehouse": None,
-				"default_supplier": None,
-				"buying_cost_center": None,
-				"selling_cost_center": None,
-				"reorder_warehouse": None,
-				"reorder_level": None,
-			},
-		)
-		if row.get("company") == company:
-			for key in ("default_warehouse", "default_supplier", "buying_cost_center", "selling_cost_center"):
-				entry[key] = entry[key] or row.get(key)
-		if row.get("reorder_warehouse") and not entry["reorder_warehouse"]:
-			entry["reorder_warehouse"] = row["reorder_warehouse"]
-			entry["reorder_level"] = row.get("reorder_level")
+	details: dict[str, dict[str, Any]] = {
+		row["name"]: {
+			"name": row["name"],
+			"item_name": row["item_name"],
+			"description": row.get("description") or row["item_name"],
+			"stock_uom": row["stock_uom"],
+			"lead_time_days": int(row.get("lead_time_days") or 0),
+			"is_stock_item": bool(row.get("is_stock_item")),
+			"is_purchase_item": bool(row.get("is_purchase_item")),
+			"is_sales_item": bool(row.get("is_sales_item")),
+			**dict.fromkeys(DEFAULT_FIELDS),
+			"reorder_warehouse": None,
+			"reorder_levels": {},
+		}
+		for row in rows
+	}
+	if not details:
+		return details
+	names = list(details)
+	defaults = frappe.get_list(
+		"Item Default",
+		parent_doctype="Item",
+		filters={
+			"parent": ["in", names],
+			"company": company,
+			"parenttype": "Item",
+			"parentfield": "item_defaults",
+		},
+		fields=["parent", *DEFAULT_FIELDS],
+		order_by="idx asc",
+	)
+	for row in defaults:
+		entry = details[row["parent"]]
+		for key in DEFAULT_FIELDS:
+			entry[key] = entry[key] or row.get(key)
+	rules = frappe.get_list(
+		"Item Reorder",
+		parent_doctype="Item",
+		filters={"parent": ["in", names], "parenttype": "Item", "parentfield": "reorder_levels"},
+		fields=["parent", "warehouse", "warehouse_reorder_level"],
+		order_by="idx asc",
+	)
+	for row in rules:
+		entry = details[row["parent"]]
+		if warehouse := row.get("warehouse"):
+			entry["reorder_levels"].setdefault(warehouse, row.get("warehouse_reorder_level"))
+			entry["reorder_warehouse"] = entry["reorder_warehouse"] or warehouse
 	return details
 
 
@@ -330,23 +351,27 @@ def recent_orders(code: str, supplier: str | None) -> list[domain.OrderPrice] | 
 	return domain.order_prices(order_lines(code, supplier, RECENT_ORDERS), RECENT_ORDERS)
 
 
-def reorder_check(item: dict[str, Any], adding: float, this: str) -> tuple[str | None, str | None]:
-	"""For an item at or below its reorder level: a note when this document brings projected stock
-	back above the level, else a warning. (None, None) when the item is above its level or there is
-	no level to compare with."""
-	if not item.get("reorder_warehouse") or item.get("reorder_level") in (None, 0):
+def reorder_check(
+	item: dict[str, Any], adding: float, this: str, warehouse: str | None
+) -> tuple[str | None, str | None]:
+	"""For an item at or below its reorder level in the warehouse this document's line goes to: a note
+	when the line brings projected stock there back above the level, else a warning. (None, None) when
+	the item is above its level, or no level is kept for that warehouse: stock that goes elsewhere does
+	not lift it."""
+	level = (item.get("reorder_levels") or {}).get(warehouse) if warehouse else None
+	if level in (None, 0):
 		return None, None
 	if not frappe.has_permission("Bin", "read"):
 		return None, None
 	rows = frappe.get_list(
 		"Bin",
-		filters={"item_code": item["name"], "warehouse": item["reorder_warehouse"]},
+		filters={"item_code": item["name"], "warehouse": warehouse},
 		fields=["actual_qty", "projected_qty"],
 		limit=1,
 	)
 	if not rows:
 		return None, None
-	level = float(item["reorder_level"])
+	level = float(level)
 	projected = float(rows[0]["projected_qty"] or 0)
 	if projected > level:
 		return None, None
@@ -374,40 +399,37 @@ def default_tax_template(master: str, company: str) -> str | None:
 	return found.get("taxes_and_charges")
 
 
-def find_warehouse(text: str) -> str:
-	require("Warehouse")
-	return find_record("Warehouse", text.strip())["name"]
-
-
 ITEM_DEFAULT = "the item's default warehouse"
 COMPANY_DEFAULT = "the company's default warehouse"
 
 
-def order_warehouse(text: str, company: str) -> str:
-	"""The warehouse the user named for an order. One that is not the order company's, is a group or is
-	disabled is refused in words rather than swapped for another; `find_record` reads through
-	`frappe.get_list`, so one the user may not read is not found at all."""
+def named_warehouse(text: str, company: str, this: str, failed: str) -> str:
+	"""The warehouse the user named for a purchase order or material request (`this` is "this order" or
+	"this request"; `failed` starts the summary). It is looked for among the company's warehouses
+	first. One that is not the company's, is a group or is disabled is refused in words rather than
+	swapped for another; `find_record` reads through `frappe.get_list`, so one the user may not read is
+	not found at all."""
 	require("Warehouse")
-	row = find_record("Warehouse", text.strip(), ["company", "is_group", "disabled"])
+	row = find_record(
+		"Warehouse", text.strip(), ["company", "is_group", "disabled"], within={"company": company}
+	)
 	name = row["name"]
 	if row.get("company") != company:
 		raise ToolError(
-			f"Warehouse {name} belongs to {row.get('company') or 'no company'}, not {company}, so this order "
-			f"cannot be delivered there. Ask the user for a warehouse of {company}.",
-			summary=_("Could not prepare a purchase order: {0} is not a warehouse of {1}").format(
-				name, company
-			),
+			f"Warehouse {name} belongs to {row.get('company') or 'no company'}, not {company}, so {this} "
+			f"cannot use it. Ask the user for a warehouse of {company}.",
+			summary=_("{0}: {1} is not a warehouse of {2}").format(failed, name, company),
 		)
 	if row.get("is_group"):
 		raise ToolError(
-			f"{name} is a group of warehouses, so nothing can be delivered to it. Ask the user which "
-			"warehouse in it the order should go to.",
-			summary=_("Could not prepare a purchase order: {0} is a group of warehouses").format(name),
+			f"{name} is a group of warehouses, so stock cannot go to it or come from it. Ask the user which "
+			f"warehouse in it {this} is for.",
+			summary=_("{0}: {1} is a group of warehouses").format(failed, name),
 		)
 	if row.get("disabled"):
 		raise ToolError(
 			f"Warehouse {name} is disabled. Ask the user for another warehouse.",
-			summary=_("Could not prepare a purchase order: {0} is disabled").format(name),
+			summary=_("{0}: {1} is disabled").format(failed, name),
 		)
 	return name
 
@@ -426,6 +448,16 @@ def usable_warehouse(name: str | None, company: str) -> bool:
 		and not rows[0].get("is_group")
 		and not rows[0].get("disabled")
 	)
+
+
+def item_warehouse(item: dict[str, Any], company: str) -> str | None:
+	"""The item's own warehouse for this company: its default (Item Default), else the one its reorder
+	level is kept for, each only when it may take the line. Item Reorder has no company, so on a site
+	with several companies its warehouse may be another company's; such a one is passed over."""
+	for name in dict.fromkeys([item.get("default_warehouse"), item.get("reorder_warehouse")]):
+		if usable_warehouse(name, company):
+			return name
+	return None
 
 
 def last_order_warehouse(code: str, supplier: str, company: str) -> tuple[str, str] | None:
@@ -457,11 +489,12 @@ def last_order_warehouse(code: str, supplier: str, company: str) -> tuple[str, s
 	return None
 
 
-def fallback_warehouse(code: str, supplier: str, company: str) -> tuple[str, str] | None:
-	"""For a stock item with no default warehouse: the one on the supplier's last order for it, else
-	the company's default warehouse (Company `default_warehouse`, which the setup wizard sets to its
-	Stores warehouse; v16 Stock Settings has none). Each with the words the docket uses for it."""
-	if last := last_order_warehouse(code, supplier, company):
+def fallback_warehouse(code: str, supplier: str | None, company: str) -> tuple[str, str] | None:
+	"""For a stock item with no default warehouse: the one on the supplier's last order for it (for a
+	purchase order), else the company's default warehouse (Company `default_warehouse`, which the setup
+	wizard sets to its Stores warehouse; v16 Stock Settings has none). Each with the words the docket
+	uses for it."""
+	if supplier and (last := last_order_warehouse(code, supplier, company)):
 		return last[1], f"the warehouse on the last order from {supplier} ({last[0]})"
 	default = frappe.get_cached_value("Company", company, "default_warehouse")
 	if usable_warehouse(default, company):
@@ -659,7 +692,13 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 		price_list = frappe.db.get_value(
 			"Supplier", supplier, "default_price_list"
 		) or frappe.db.get_single_value("Buying Settings", "buying_price_list")
-		named_place = order_warehouse(tool_input.warehouse, company) if tool_input.warehouse else None
+		named_place = (
+			named_warehouse(
+				tool_input.warehouse, company, "this order", _("Could not prepare a purchase order")
+			)
+			if tool_input.warehouse
+			else None
+		)
 		rows = []
 		sources: list[RateSource | None] = []
 		places = []
@@ -712,14 +751,11 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 						f"{domain.show_qty(line.quantity, unit)} of {code} is more than three times the "
 						f"largest of the last {len(history)} orders ({domain.show_qty(largest, unit)})."
 					)
-			warning, note = reorder_check(item, line.quantity, "This order")
-			warnings += [warning] if warning else []
-			notes += [note] if note else []
 			why: str | None = None
 			if item["is_stock_item"] and named_place:
 				warehouse = named_place
 			else:
-				warehouse = item.get("default_warehouse") or item.get("reorder_warehouse")
+				warehouse = item_warehouse(item, company)
 				why = ITEM_DEFAULT if warehouse else None
 				if item["is_stock_item"] and not warehouse:
 					found = fallback_warehouse(code, supplier, company)
@@ -733,6 +769,9 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 							),
 						)
 					warehouse, why = found
+			warning, note = reorder_check(item, line.quantity, "This order", warehouse)
+			warnings += [warning] if warning else []
+			notes += [note] if note else []
 			if warehouse:
 				places.append(warehouse)
 				placed.append((code, warehouse, why))
@@ -944,8 +983,17 @@ def build_material_request(tool_input: ProposeMaterialRequestInput, ctx: ToolCon
 			ItemHints(buying=not transfer),
 			assumptions,
 		)
-		target = find_warehouse(tool_input.warehouse) if tool_input.warehouse else None
-		source = find_warehouse(tool_input.from_warehouse) if tool_input.from_warehouse else None
+		failed = _("Could not prepare a material request")
+		target = (
+			named_warehouse(tool_input.warehouse, company, "this request", failed)
+			if tool_input.warehouse
+			else None
+		)
+		source = (
+			named_warehouse(tool_input.from_warehouse, company, "this request", failed)
+			if tool_input.from_warehouse
+			else None
+		)
 		if transfer and not source:
 			raise ToolError(
 				"A transfer needs the warehouse the items come from. Ask the user which warehouse.",
@@ -995,7 +1043,7 @@ def build_material_request(tool_input: ProposeMaterialRequestInput, ctx: ToolCon
 					),
 				)
 			code = item["name"]
-			default = item.get("default_warehouse") or item.get("reorder_warehouse")
+			default = item_warehouse(item, company)
 			place = domain.choose_place(
 				target=target,
 				work_order=orders.get(code),
@@ -1004,12 +1052,23 @@ def build_material_request(tool_input: ProposeMaterialRequestInput, ctx: ToolCon
 				default=default,
 				in_bom=code in components,
 			)
+			if place is None and (found := fallback_warehouse(code, None, company)):
+				place = domain.Place(*found)
 			if place is None:
 				raise ToolError(
-					f"{item_label(item)} has no default warehouse. Ask the user which warehouse it is for.",
+					f"{item_label(item)} has no default warehouse, and {company} has no default warehouse "
+					"this request can use. Ask the user which warehouse it is for, then call again with that warehouse.",
 					summary=_("Could not prepare a material request: no warehouse for {0}").format(code),
 				)
 			warehouse = place.warehouse
+			if warehouse == source:
+				raise ToolError(
+					f"{item_label(item)} would go to {warehouse}, the warehouse the transfer takes it from. Ask "
+					"the user which warehouse the stock goes to, then call again with that warehouse.",
+					summary=_("Could not prepare a material request: {0} is both source and target").format(
+						warehouse
+					),
+				)
 			places.append(warehouse)
 			placed.append((code, place))
 			quantity = line.quantity
@@ -1024,7 +1083,7 @@ def build_material_request(tool_input: ProposeMaterialRequestInput, ctx: ToolCon
 					)
 			quantities.append(quantity)
 			if not transfer:
-				warning, note = reorder_check(item, quantity, "This request")
+				warning, note = reorder_check(item, quantity, "This request", warehouse)
 				warnings += [warning] if warning else []
 				notes += [note] if note else []
 			row = {
@@ -1038,8 +1097,9 @@ def build_material_request(tool_input: ProposeMaterialRequestInput, ctx: ToolCon
 				row["project"] = project
 			rows.append(row)
 	for line in domain.place_assumptions(placed):
-		if no_store and "the item's default warehouse" in line and "bill of materials" not in line:
-			line = line.replace("the item's default warehouse", f"the item's default warehouse ({no_store})")
+		if no_store and "bill of materials" not in line:
+			for default in (ITEM_DEFAULT, COMPANY_DEFAULT):
+				line = line.replace(default, f"{default} ({no_store})")
 		assumptions.append(line)
 	values: dict[str, Any] = {
 		"doctype": "Material Request",

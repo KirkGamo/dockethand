@@ -192,11 +192,15 @@ def select_value(doctype: str, df: Any, value: Any) -> Any:
 	return choice
 
 
-def find_record(doctype: str, text: str, fields: list[str] | None = None) -> dict[str, Any]:
+def find_record(
+	doctype: str, text: str, fields: list[str] | None = None, within: dict[str, Any] | None = None
+) -> dict[str, Any]:
 	"""The record the model meant: its exact ID, or the one record whose ID or title contains the text.
 
-	Both lookups go through `frappe.get_list`, so a record the user may not read gets the same answer
-	as one that does not exist.
+	With `within` (filters such as the document's company), a partial match is looked for among those
+	records first and only then among all, so words that fit one record of the company are not taken
+	as ambiguous because another company has a record like it. Every lookup goes through
+	`frappe.get_list`, so a record the user may not read gets the same answer as one that does not exist.
 	"""
 	columns = list(dict.fromkeys([*key_fields(doctype), *(fields or [])]))
 	exact = frappe.get_list(doctype, filters={"name": text}, fields=columns, limit=1)
@@ -207,7 +211,13 @@ def find_record(doctype: str, text: str, fields: list[str] | None = None) -> dic
 	or_filters = [["name", "like", pattern]]
 	if title:
 		or_filters.append([title, "like", pattern])
-	matches = frappe.get_list(doctype, fields=columns, or_filters=or_filters, limit=CANDIDATES)
+	matches = []
+	if within:
+		matches = frappe.get_list(
+			doctype, fields=columns, filters=within, or_filters=or_filters, limit=CANDIDATES
+		)
+	if not matches:
+		matches = frappe.get_list(doctype, fields=columns, or_filters=or_filters, limit=CANDIDATES)
 	if len(matches) == 1:
 		return matches[0]
 	if not matches:
