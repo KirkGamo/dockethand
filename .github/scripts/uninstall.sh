@@ -18,6 +18,15 @@ installed() {
 echo "::group::Give the site a stored API key, a role holder and the replay switch"
 facts lifecycle_facts.py prepare-uninstall "$site"
 bench --site "$site" set-config -p dockethand_replay 1
+
+# Frappe stores Desktop Icon rows, among them the apps screen tile `add_to_apps_screen` asks for,
+# only on a site whose desktop page is the icon grid; switch to it so the uninstall has icons to
+# remove.
+stage "Give the site the Desktop Icons page and Dockethand's icons"
+bench --site "$site" execute frappe.db.set_single_value --args '["Desktop Settings", "desktop_page", "Desktop Icons"]'
+bench --site "$site" execute frappe.utils.install.create_desktop_icons_for_app --args '["dockethand"]'
+icon=$(bench --site "$site" execute frappe.db.exists --args '["Desktop Icon", "Dockethand"]')
+grep -qx Dockethand <<<"$icon" || { echo "::error::No Dockethand desktop icon to uninstall: $icon"; exit 1; }
 echo "Before the uninstall:"
 facts lifecycle_facts.py present "$site"
 
