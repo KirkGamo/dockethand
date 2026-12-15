@@ -30,6 +30,8 @@ MARKER = "dockethand_allowlists_seeded"
 REPLAY_KEY = "dockethand_replay"
 RECORD = Path("/tmp/customised.json")
 UPGRADE_USER = "upgrade.check@example.com"
+# One the security check does not need, so the upgraded site runs as many checks as a new one.
+REMOVED_ROW = "Supplier Quotation"
 UNINSTALL_USER = "uninstall.check@example.com"
 
 
@@ -48,7 +50,9 @@ def _holders() -> list[str]:
 
 def customise() -> list[str]:
 	settings = frappe.get_single(SETTINGS)
-	removed = settings.allowed_doctypes[0].document_type
+	removed = REMOVED_ROW
+	if removed not in [row.document_type for row in settings.allowed_doctypes]:
+		return [f"{removed} is not on the allowlist to remove"]
 	settings.provider = "anthropic"
 	settings.allowed_doctypes = [row for row in settings.allowed_doctypes if row.document_type != removed]
 	settings.save(ignore_permissions=True)
