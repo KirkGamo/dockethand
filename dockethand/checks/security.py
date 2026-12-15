@@ -18,6 +18,7 @@ import frappe.client
 from frappe.utils.password import set_encrypted_password
 
 from dockethand import api, usage
+from dockethand import usage_workspace as usage_steps
 from dockethand.access import DOCKETHAND_USER_ROLE, store_writes
 from dockethand.agent import actions
 from dockethand.agent.tooling import ToolContext, ToolKind, ToolResult
@@ -25,7 +26,6 @@ from dockethand.codec import dumps, loads
 from dockethand.context import user_context
 from dockethand.demo import cards
 from dockethand.demo.data.heats import RECALLED_HEAT
-from dockethand.demo.steps import usage as usage_steps
 from dockethand.mcp import protocol as mcp_protocol
 from dockethand.mcp import server as mcp_server
 from dockethand.settings import load_config

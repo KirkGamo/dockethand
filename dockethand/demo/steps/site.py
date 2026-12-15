@@ -20,6 +20,7 @@ from dockethand.demo.data.users import USERS
 from dockethand.demo.records import ensure, update_doc, update_single
 from dockethand.demo.runner import Tally
 from dockethand.settings import SETTINGS
+from dockethand.usage_workspace import WORKSPACE as USAGE_WORKSPACE
 
 LOGO = "/assets/dockethand/images/tasman-ridge-wordmark.svg"
 # The mark alone, square, for the favicon and the splash screen.
@@ -508,10 +509,9 @@ DAILY_LINKS = [
 	("Items", "DocType", "Item"),
 ]
 # The assistant's own records and its usage dashboard, shown to System Managers only: (label, link
-# type, target). The dashboard is a workspace of the Dockethand module (dockethand/demo/steps/usage.py),
-# so the module's sidebar lists it unless a layer hides it.
+# type, target). The dashboard is a workspace of the Dockethand module, which the app creates at
+# install (dockethand/usage_workspace.py), so the module's sidebar lists it unless a layer hides it.
 ASSISTANT_RECORDS_LABEL = "Assistant records"
-USAGE_WORKSPACE = "Dockethand usage"
 ASSISTANT_RECORDS = [
 	("Usage dashboard", "Workspace", USAGE_WORKSPACE),
 	("Chat sessions", "DocType", "Dockethand Chat Session"),
