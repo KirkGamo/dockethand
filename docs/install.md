@@ -6,6 +6,19 @@ This guide takes an ERPNext 16 site you already run on a bench, in development w
 
 In the commands below, replace `<site>` with your site's name and run them from your bench folder (`frappe-bench`).
 
+<!-- RELEASE: replace every vX.Y.Z in this file with the first release that includes #101, #102 and #103. -->
+
+**Short version.** With release vX.Y.Z or later:
+
+```bash
+bench get-app --branch vX.Y.Z https://github.com/KirkGamo/dockethand
+bench exclude-app dockethand
+bench --site <site> install-app dockethand
+bench restart
+```
+
+Then enter the model key on Dockethand Settings, give people the Dockethand User role, and have them reload Desk and press `Ctrl+J`. The rest of this guide explains each step and what to do when something does not work.
+
 ## Contents
 
 1. [Requirements](#1-requirements)
@@ -13,7 +26,7 @@ In the commands below, replace `<site>` with your site's name and run them from 
 3. [First setup](#3-first-setup)
 4. [Who can use it](#4-who-can-use-it)
 5. [What it may read and prepare](#5-what-it-may-read-and-prepare)
-6. [Background workers](#6-background-workers)
+6. [Background workers (optional: a queue of its own)](#6-background-workers-optional-a-queue-of-its-own)
 7. [Check that it works](#7-check-that-it-works)
 8. [Optional: MCP clients](#8-optional-mcp-clients)
 9. [Troubleshooting](#9-troubleshooting)
@@ -29,21 +42,22 @@ In the commands below, replace `<site>` with your site's name and run them from 
 
 ## 2. Get and install the app
 
-Fetch the app at a release tag, install it on your site, then restart:
+Fetch the app at a release tag, keep `bench update` from pulling it, install it on your site, then restart:
 
 ```bash
-bench get-app --branch <tag> https://github.com/KirkGamo/dockethand
+bench get-app --branch vX.Y.Z https://github.com/KirkGamo/dockethand
+bench exclude-app dockethand
 bench --site <site> install-app dockethand
 bench restart
 ```
 
-<!-- RELEASE: replace vX.Y.Z below with the first release that includes #101, #102 and #103. -->
+This guide needs release **vX.Y.Z or later**: in v0.3.1 and earlier, questions only run on a bench that has a `dockethand` queue (section 6), and the setup checklist and the usage workspace on a site without the demo data are missing.
 
-`<tag>` is a release tag such as `vX.Y.Z`. This guide needs **vX.Y.Z or later**: in v0.3.1 and earlier, questions only run on a bench that has a `dockethand` queue (section 6), and the setup checklist and the usage workspace on a site without the demo data are missing.
+- `bench exclude-app dockethand` matters: a tag leaves the app on no branch, and `bench update` stops with an error when it tries to pull an app that is on no branch, after it has pulled Frappe and ERPNext and before it installs requirements, builds and migrates. Excluded, Dockethand stays at the release you chose while `bench update` keeps working for the other apps; requirements, builds and migrations still include it. Section 10 covers moving to a newer release.
 
 - `bench get-app` clones the repository, installs its Python dependencies (the Anthropic SDK, httpx, Pydantic and tzdata), runs `yarn install` for the panel's one browser dependency and builds the app's assets. If you passed `--skip-assets`, run `bench build --app dockethand` before you restart.
 - If you run the bench with `bench start`, stop it and start it again instead of `bench restart`.
-- `install-app` installs ERPNext first if the site does not have it, because Dockethand declares it as a required app.
+- On a bench with several sites, run `install-app` on each site that should have Dockethand. Settings, the role, the allowlists and the usage workspace are per site. The app itself, the optional `dockethand` queue and its worker (section 6) are per bench, and one worker serves every site.
 
 What installing does on the site, without any other step:
 
@@ -103,45 +117,41 @@ Dockethand can prepare five types: Purchase Order, Quotation and Material Reques
 
 Nothing is written when Dockethand prepares a document. It shows a docket, validated by ERPNext, and the user signs it off in the panel; only then is the draft or record saved, as that user and with their permissions. A person submits the draft in ERPNext as usual. The **Proposals** section caps the lines, quantity, value and number of documents Dockethand may propose.
 
-## 6. Background workers
+## 6. Background workers (optional: a queue of its own)
 
-Each question runs as a background job. By default it goes on the `long` queue, which every bench serves, at the front of that queue. If a long job, such as a big report or an import, is already running on every `long` worker, the question waits for one to finish, and the wait counts against the answer's time limit. On a busy site, give Dockethand its own queue:
+Most sites need do nothing here. Each question runs as a background job on the `long` queue, which every bench serves, and goes to the front of that queue.
 
-1. Declare the queue in `sites/common_site_config.json`:
+On a busy site, a question can still wait: if a long job, such as a big report or an import, is running on every worker that serves `long`, the question waits for one to finish, and the wait counts against the answer's time limit. To avoid that, give Dockethand its own queue:
 
-    ```json
-    "workers": {
-        "dockethand": {
-            "timeout": 300
-        }
-    }
+1. Declare the queue under `workers` in `sites/common_site_config.json`. Look at what is there first:
+
+    ```bash
+    grep -A 10 '"workers"' sites/common_site_config.json
     ```
 
-    If the file has no `workers` key yet, this command adds it (it replaces any existing `workers` value, so edit the file by hand if you already have one):
+    If nothing is printed, add the queue with:
 
     ```bash
     bench set-config -g workers '{"dockethand": {"timeout": 300}}' --parse
     ```
 
+    This replaces the whole `workers` value. If your bench already declares other queues, include them in the value, for example `'{"reports": {"timeout": 1500}, "dockethand": {"timeout": 300}}'`, or edit the file by hand.
+
 2. Run a worker for it.
-    - **Development** (`bench start`): run `bench setup procfile`, which adds a `worker_dockethand` line to the Procfile for each queue under `workers`, or add this line to the Procfile yourself:
-
-        ```
-        worker_dockethand: bench worker --queue dockethand 1>> logs/worker.log 2>> logs/worker.error.log
-        ```
-
-    - **Production with supervisor**: run `bench setup supervisor`, which adds a program `<bench>-frappe-dockethand-worker` for each queue under `workers`, then `sudo supervisorctl reread` and `sudo supervisorctl update`.
-    - **Production with systemd**: bench's systemd files do not include queues from `workers`. Add a unit like the long worker's that runs `bench worker --queue dockethand`.
+    - **Development** (`bench start`): nothing is required. The Procfile's general `worker: bench worker` line names no queue, so after a restart it serves every declared queue, `dockethand` included. That one worker also runs the long jobs, though, so for a worker of Dockethand's own run `bench setup procfile`, which adds a `worker_dockethand: bench worker --queue dockethand …` line. It rewrites the whole `Procfile` (it asks first), so any hand edits there are lost.
+    - **Production with supervisor**: run `bench setup supervisor`, which adds a program `<bench>-frappe-dockethand-worker` for each queue under `workers`, then `sudo supervisorctl reread` and `sudo supervisorctl update`. It rewrites `config/supervisor.conf` (it asks first), so any hand edits there are lost.
+    - **Production with systemd**: bench's systemd files do not include queues from `workers`, and `bench setup systemd` rewrites the files in `config/systemd`. Write your own unit, `/etc/systemd/system/<bench>-frappe-dockethand-worker@.service`, modelled on the bench's `<bench>-frappe-long-worker@.service` with `ExecStart=… worker --queue dockethand`, and add an `[Install]` section with `WantedBy=<bench>-workers.target` so it starts with the other workers. Then run `sudo systemctl daemon-reload` and `sudo systemctl enable --now <bench>-frappe-dockethand-worker@1.service`.
 
 3. Restart the web server and every worker. Each process reads the list of queues once, so until it restarts, questions keep going to `long`.
 
-Declare the queue only together with its worker: once it is declared, questions go to `dockethand` and wait there for a worker that never comes if none runs. The 300-second timeout is the queue's default; each question's job carries its own, shorter timeout (the answer's time limit plus 45 seconds).
+Under supervisor or systemd every worker names its queues, so declare the queue only together with its worker: once it is declared and the web server restarted, questions go to `dockethand` and wait there if no worker serves it. The 300-second timeout is the queue's default; each question's job carries its own, shorter timeout (the answer's time limit plus 45 seconds).
 
 ## 7. Check that it works
 
-1. Reload Desk as a user with the Dockethand User role and the ERPNext roles for some of the record types on the allowlist. The settings checklist should be gone.
-2. Open the panel: **Dockethand** in the sidebar, beside Search, or the Dockethand button in the dock when the dock is pinned, or `Ctrl+J` on any page (`Cmd+J` on a Mac). `/desk/dockethand` opens a full page with the user's conversations.
-3. Click one of the suggested questions in the empty panel, or ask one that works on any site, such as "Which work orders are in progress?", "Which purchase orders are late?" or "Which sales orders are still to be delivered?". The panel suggests only questions the user's permissions and the allowlists let Dockethand answer.
+1. As a System Manager, open Dockethand Settings: the checklist at the top should be gone.
+2. Sign in as a user who holds the Dockethand User role and the ERPNext roles for some of the record types on the allowlist, or reload Desk if they are already signed in.
+3. Open the panel: **Dockethand** in the sidebar, beside Search, or the Dockethand button in the dock when the dock is pinned, or `Ctrl+J` on any page (`Cmd+J` on a Mac). `/desk/dockethand` opens a full page with the user's conversations.
+4. Click one of the suggested questions in the empty panel, or ask one that works on any site, such as "Which work orders are in progress?", "Which purchase orders are late?" or "Which sales orders are still to be delivered?". The panel suggests only questions the user's permissions and the allowlists let Dockethand answer.
 
 A good answer streams into the panel within a few seconds to half a minute, quotes figures from your own records, and has a trace you can open that names the record type, the filters and the row count, with a link to the same list in Desk.
 
@@ -163,11 +173,11 @@ Dockethand can serve its twelve read tools to other AI assistants over the Model
 
 ## 9. Troubleshooting
 
-**No Dockethand launcher in Desk.** The user lacks the Dockethand User role, or Enabled is unticked on Dockethand Settings. Fix either, then reload Desk. With Enabled unticked, the full page at `/desk/dockethand` says "Dockethand is turned off. Ask an administrator to turn it on in Dockethand Settings."
+**No Dockethand launcher in Desk.** The user lacks the Dockethand User role, or Enabled is unticked on Dockethand Settings. Fix either, then reload Desk. In both cases the full page at `/desk/dockethand` says "Dockethand is turned off. Ask an administrator to turn it on in Dockethand Settings."
 
 **The panel says "Dockethand isn't set up yet. An administrator needs to set the model key in Dockethand Settings."** The web process cannot see a key, a model or (for `openai_compatible`) a base URL. Open Dockethand Settings and follow the checklist. If the key is in an environment variable, check that the web process has it.
 
-**A question never answers, or fails after a wait.** The panel shows "Working on your question", then "Still working" after a few seconds of silence. If no worker takes the job, about a minute after the answer's time limit the panel shows "Dockethand hit an unexpected error and stopped. Try again." If a worker picks the job up later, the stored answer reads "Dockethand ran out of time before it finished. Try asking for less at once.", without the model having been called. Both mean the question waited for a worker, not that it asked too much. Check that the workers are running (`bench doctor` prints how many are online and the jobs waiting on each queue), that a worker serves the queue questions go to (section 6), and whether a long job was holding the `long` workers. A clearer message for this case is planned ([issue #105](https://github.com/KirkGamo/dockethand/issues/105)).
+**A question never answers, or fails after a wait.** The panel shows "Working on your question", then "Still working" after a few seconds of silence. If no worker takes the job, about a minute after the answer's time limit the panel shows "Dockethand hit an unexpected error and stopped. Try again." If a worker picks the job up later and the user has sent nothing else in that conversation since, the stored answer then reads "Dockethand ran out of time before it finished. Try asking for less at once.", without the model having been called; if they have sent another message, that closed the stuck question and the late job ends without a word. Either way the question waited for a worker, not that it asked too much. Check that the workers are running (`bench doctor` prints how many are online and the jobs waiting on each queue), that a worker serves the queue questions go to (section 6), and whether a long job was holding the `long` workers. A clearer message for this case is planned.
 
 **The model provider refuses.**
 
@@ -179,12 +189,12 @@ Dockethand can serve its twelve read tools to other AI assistants over the Model
 
 ## 10. Update and remove
 
-**Update.** `bench update` pulls each app's current branch, and an app fetched at a tag is not on a branch, so move Dockethand to the new release tag yourself and then migrate:
+**Update.** `bench update` skips Dockethand because it is excluded (section 2), so it stays at its release while the other apps update. To move to a newer release, check out its tag, then install its requirements, build and migrate:
 
 ```bash
 cd apps/dockethand
 git fetch --tags upstream
-git checkout <new tag>
+git checkout vX.Y.Z
 cd ../..
 bench setup requirements dockethand
 bench build --app dockethand
@@ -192,7 +202,7 @@ bench --site <site> migrate
 bench restart
 ```
 
-The migrate syncs the Dockethand User role and the custom fields, runs Dockethand's patches, fills in any settings field that has never been stored (your own values are kept), and creates the usage workspace again if it was deleted. It does not switch Frappe's MCP server off again. Check the release notes before updating: v0.3.0 has no upgrade path from 0.2.x, when the app was called Foreman.
+Replace `vX.Y.Z` with the release you are moving to, and migrate every site that has Dockethand. The migrate syncs the Dockethand User role and the custom fields, runs Dockethand's patches, fills in any settings field that has never been stored (your own values are kept), and creates the usage workspace again if it was deleted. It does not switch Frappe's MCP server off again. Check the release notes before updating.
 
 **Remove.**
 
@@ -201,4 +211,12 @@ bench --site <site> uninstall-app dockethand
 bench remove-app dockethand
 ```
 
-`uninstall-app` asks for confirmation and takes a backup first. Frappe then deletes everything that belongs to the Dockethand module: its doctypes and their data (settings, conversations and the audit log), the usage workspace with its number cards and charts, and the three D365 custom fields. The Dockethand User role has no module, so expect it to stay. Drafts and records Dockethand saved belong to ERPNext and stay. `bench remove-app` then takes the app out of the bench, once no site uses it. Uninstalling has not been tested yet ([issue #79](https://github.com/KirkGamo/dockethand/issues/79)).
+`uninstall-app` asks for confirmation and takes a backup first. Frappe then deletes everything that belongs to the Dockethand module: its doctypes and their data (settings, conversations and the audit log), the usage workspace with its number cards and charts, and the three D365 custom fields. Drafts and records Dockethand saved belong to ERPNext and stay. `bench remove-app` then takes the app out of the bench, once no site uses it.
+
+What uninstalling leaves behind, as read from the code (not yet run):
+
+- the Dockethand User role, which has no module, and the users' assignments of it;
+- Frappe's own MCP server, still switched off (section 2);
+- the marker that the default allowlists were added. A later reinstall on the same site therefore starts with empty allowlists, and the checklist says Dockethand may not read any records or reports until you add rows (section 5).
+
+Uninstalling has not been tested yet.
