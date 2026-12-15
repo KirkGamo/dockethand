@@ -18,7 +18,7 @@ import frappe.client
 from frappe.utils.password import set_encrypted_password
 
 import dockethand.readiness as readiness
-from dockethand import api, usage
+from dockethand import api, usage, usage_workspace
 from dockethand.access import DOCKETHAND_USER_ROLE, store_writes
 from dockethand.agent import actions
 from dockethand.agent.tooling import ToolContext, ToolKind, ToolResult
@@ -26,7 +26,6 @@ from dockethand.codec import dumps, loads
 from dockethand.context import user_context
 from dockethand.demo import cards
 from dockethand.demo.data.heats import RECALLED_HEAT
-from dockethand.demo.steps import usage as usage_steps
 from dockethand.mcp import protocol as mcp_protocol
 from dockethand.mcp import server as mcp_server
 from dockethand.settings import load_config
@@ -1467,13 +1466,15 @@ def checks() -> list[tuple[str, Callable[[], str]]]:
 	return items + write_checks() + mcp_checks() + usage_checks() + readiness_checks()
 
 
-# The usage dashboard (dockethand/usage.py, dockethand/demo/steps/usage.py) counts every user's activity,
+# The usage dashboard (dockethand/usage.py, dockethand/usage_workspace.py) counts every user's activity,
 # so only a System Manager may see it, even as totals.
 def _usage_workspace_hidden() -> str:
 	from frappe.desk.desktop import Workspace
 
-	expect(frappe.db.exists("Workspace", usage_steps.WORKSPACE), "the usage workspace is missing")
-	expect(not Workspace({"name": usage_steps.WORKSPACE}, True).is_permitted(), "the workspace is offered")
+	expect(frappe.db.exists("Workspace", usage_workspace.WORKSPACE), "the usage workspace is missing")
+	expect(
+		not Workspace({"name": usage_workspace.WORKSPACE}, True).is_permitted(), "the workspace is offered"
+	)
 	return "not offered"
 
 
@@ -1481,7 +1482,9 @@ def _usage_widgets_hidden() -> str:
 	"""Desk shows a workspace's cards and charts only to a user permitted each one."""
 	from frappe.desk.desktop import get_desktop_page
 
-	page = get_desktop_page(json.dumps({"name": usage_steps.WORKSPACE, "title": usage_steps.WORKSPACE}))
+	page = get_desktop_page(
+		json.dumps({"name": usage_workspace.WORKSPACE, "title": usage_workspace.WORKSPACE})
+	)
 	cards = [card for card in page.get("number_cards", {}).get("items", [])]
 	charts = [chart for chart in page.get("charts", {}).get("items", [])]
 	expect(not cards, f"{len(cards)} cards shown")

@@ -20,6 +20,8 @@ from dockethand.demo.data.users import USERS
 from dockethand.demo.records import ensure, update_doc, update_single
 from dockethand.demo.runner import Tally
 from dockethand.settings import SETTINGS
+from dockethand.usage_workspace import INK
+from dockethand.usage_workspace import WORKSPACE as USAGE_WORKSPACE
 
 LOGO = "/assets/dockethand/images/tasman-ridge-wordmark.svg"
 # The mark alone, square, for the favicon and the splash screen.
@@ -136,17 +138,6 @@ def move_to_letter_head(tally: Tally) -> None:
 			# Submitted documents cannot be saved again; the letter head only affects printing.
 			frappe.db.set_value(doctype, filters, "letter_head", LETTER_HEAD, update_modified=False)
 			tally.update(doctype, count)
-
-
-# Number card colours: Espresso's ink tokens, which follow the theme. Step 9 reads at 7:1 or more
-# on the card in light and dark; the CSS colour names the widget would otherwise get ("Yellow" is
-# #ffff00) are unreadable on white.
-INK = {
-	"blue": "var(--ink-blue-9)",
-	"amber": "var(--ink-amber-9)",
-	"orange": "var(--ink-orange-9)",
-	"red": "var(--ink-red-9)",
-}
 
 
 # Number cards: (label, values). Document counts where a filter can say it, a method where not.
@@ -508,10 +499,9 @@ DAILY_LINKS = [
 	("Items", "DocType", "Item"),
 ]
 # The assistant's own records and its usage dashboard, shown to System Managers only: (label, link
-# type, target). The dashboard is a workspace of the Dockethand module (dockethand/demo/steps/usage.py),
-# so the module's sidebar lists it unless a layer hides it.
+# type, target). The dashboard is a workspace of the Dockethand module, which the app creates at
+# install (dockethand/usage_workspace.py), so the module's sidebar lists it unless a layer hides it.
 ASSISTANT_RECORDS_LABEL = "Assistant records"
-USAGE_WORKSPACE = "Dockethand usage"
 ASSISTANT_RECORDS = [
 	("Usage dashboard", "Workspace", USAGE_WORKSPACE),
 	("Chat sessions", "DocType", "Dockethand Chat Session"),

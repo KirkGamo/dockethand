@@ -24,6 +24,7 @@ MODULES = (
 	"dockethand.times",
 	"dockethand.realtime",
 	"dockethand.api",
+	"dockethand.queues",
 	"dockethand.context",
 	"dockethand.tools.registry",
 	"dockethand.tools.manufacturing",

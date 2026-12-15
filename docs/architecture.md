@@ -24,7 +24,7 @@ flowchart TB
     subgraph backend["backend container: Frappe web worker"]
         api["dockethand.api<br/>whitelisted endpoints"]
     end
-    subgraph worker["queue-dockethand container: RQ worker"]
+    subgraph worker["RQ worker: queue dockethand, or long"]
         job["dockethand.jobs.run_turn_job"]
         core["dockethand.agent<br/>loop, registry, prompt<br/>no Frappe imports"]
         clients["Model clients<br/>Gemini, Anthropic, scripted, replay"]
@@ -37,7 +37,7 @@ flowchart TB
     provider(["Model provider<br/>HTTPS, outbound only"])
 
     panel -- "POST send_message, confirm_action" --> api
-    api -- "enqueue on queue 'dockethand'" --> redis
+    api -- "enqueue on queue 'dockethand' or 'long'" --> redis
     redis --> job
     job --> core
     core --> clients
@@ -56,7 +56,7 @@ flowchart TB
 | ---------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Panel            | `dockethand/public/js/`, `dockethand/dockethand/page/dockethand/`                 | Launcher row and `Ctrl+J`, a resizable drawer and a full page with the user's conversations, streaming answer, activity line and trace, docket, receipt. Turn logic lives in plain modules (`turns.js`, `client.js`, `sessions.js`, `layout.js`, `markdown.js`) so it can be tested in Node. |
 | API              | `dockethand/api.py`                                                               | Accepts a message, applies the limits, creates the session and turn rows, queues the turn. Signs off, discards and deletes drafts. Returns a session for display.                                                                                                                            |
-| Queue and worker | `dockethand/jobs.py`, `docker/compose.yaml`                                       | A dedicated RQ queue, `dockethand`, served by its own worker container, so an answer never waits behind ERPNext's long jobs.                                                                                                                                                                 |
+| Queue and worker | `dockethand/jobs.py`, `dockethand/queues.py`, `docker/compose.yaml`               | A dedicated RQ queue, `dockethand`, served by its own worker container, so an answer never waits behind ERPNext's long jobs. A bench that does not declare that queue runs turns on `long`.                                                                                                  |
 | Agent core       | `dockethand/agent/`                                                               | The turn loop, limits, the provider-neutral client interface, the tool registry, the system prompt, event shapes and the pure sign-off rules. Imports nothing from Frappe.                                                                                                                   |
 | Model clients    | `dockethand/agent/openai_client.py`, `anthropic_client.py`, `llm.py`, `replay.py` | Gemini through its OpenAI-compatible endpoint over `httpx`; Anthropic through the official SDK; a scripted client for tests; a replay client that answers the demo prompts from a script.                                                                                                    |
 | Tools            | `dockethand/tools/`                                                               | Handlers that read and propose through the Frappe ORM. The arithmetic of the domain tools is in `domain.py`, which has no Frappe import.                                                                                                                                                     |
@@ -82,7 +82,7 @@ sequenceDiagram
     autonumber
     participant P as Panel
     participant A as dockethand.api
-    participant Q as Worker (queue dockethand)
+    participant Q as Worker (queue dockethand or long)
     participant L as Agent loop
     participant M as Model
     participant T as Tool
@@ -229,11 +229,11 @@ Dockethand Action and Dockethand Tool Log are the audit trail: every read, propo
 
 ## Usage and cost
 
-A System Manager sees how Dockethand is used on the **Dockethand usage** workspace, linked from the Tasman Ridge sidebar under Assistant records. Every card and chart covers the same window, today and the 29 days before it. It shows questions asked (a question asked again with Retry counts once) and by how many people (everyone who asked in the panel or called a tool over MCP), the median and slowest answer time, tool calls from the panel and over MCP, refusals (the user's ERPNext permissions, or Dockethand's settings), proposals prepared (new drafts and changes to drafts alike), signed off (including those whose write then failed), discarded and expired (including pending proposals past their expiry that nothing has marked yet), input and output tokens, and the estimated model cost; charts of questions, tool calls and tokens per day and of the most used tools; and links to the log lists and Dockethand Settings. Each card opens the list filtered as the card counted it.
+A System Manager sees how Dockethand is used on the **Dockethand usage** workspace. On any site it is listed in the Dockethand sidebar and found by Search ("Open Dockethand usage Workspace"); on the demo site it is also linked from the Tasman Ridge sidebar under Assistant records. Every card and chart covers the same window, today and the 29 days before it. It shows questions asked (a question asked again with Retry counts once) and by how many people (everyone who asked in the panel or called a tool over MCP), the median and slowest answer time, tool calls from the panel and over MCP, refusals (the user's ERPNext permissions, or Dockethand's settings), proposals prepared (new drafts and changes to drafts alike), signed off (including those whose write then failed), discarded and expired (including pending proposals past their expiry that nothing has marked yet), input and output tokens, and the estimated model cost; charts of questions, tool calls and tokens per day and of the most used tools; and links to the log lists and Dockethand Settings. Each card opens the list filtered as the card counted it.
 
 Answer times run from sending the question to the end of the answer, queue time included, and cover completed answers only: a failed answer, and one closed as stuck (which has no end time), are left out. The median is taken over the latest 5,000 completed answers in the window, so the database never returns more rows than that for it.
 
-The cards read a few grouped counts and sums (`COUNT(*)` and `SUM` grouped by status, source, user and who answered, through `frappe.get_list`), one median query and one `MAX`; the result is cached for a minute and shared by all fifteen cards, so a page load costs a handful of queries rather than one full read per card. The per-day charts read only the creation time and the columns they plot, as Frappe's own time-series charts do. The demo seed creates it (step "Create the usage dashboard"); an existing site gets it from `bench --site dockethand.localhost dockethand-seed`.
+The cards read a few grouped counts and sums (`COUNT(*)` and `SUM` grouped by status, source, user and who answered, through `frappe.get_list`), one median query and one `MAX`; the result is cached for a minute and shared by all fifteen cards, so a page load costs a handful of queries rather than one full read per card. The per-day charts read only the creation time and the columns they plot, as Frappe's own time-series charts do. The app creates the workspace, its fifteen cards and four charts when it is installed (`dockethand/usage_workspace.py`, from the `after_install` hook); no demo seed is needed. The cards and charts are made only together with the workspace, so a migrate that finds no "Dockethand usage" workspace rebuilds it complete, reusing any card that already calls one of its methods and any chart of the same name. While the workspace exists, a migrate only renames a card still under an earlier label (`RENAMED_CARDS`), with its row and block on the workspace; anything else an administrator did, such as taking a card off the workspace, deleting it, recolouring it or changing a chart's roles, stays as it is. A failure on migrate is undone, logged in the Error Log as "Dockethand usage workspace setup failed" and does not stop the migrate; a failure at install stops the install. Every record carries the module Dockethand, so uninstalling the app removes them.
 
 Only a System Manager sees it, even as totals, because it counts every user's activity: the workspace and the charts carry the System Manager role, the cards' record type is Dockethand Chat Message (System Manager only), and every method behind them refuses anyone else. A Dockethand User still reads only their own log rows.
 
