@@ -8,8 +8,10 @@ cannot pass or fail for a reason that is only about what the site has been given
 """
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -122,3 +124,17 @@ def exit_code(outcomes: Iterable[Outcome]) -> int:
 	"""1 if any check failed, or if none could run: a run that checked nothing must not look clean."""
 	outcomes = list(outcomes)
 	return 1 if failed(outcomes) or not ran(outcomes) else 0
+
+
+@contextmanager
+def config_value(conf: MutableMapping[str, Any], key: str, value: Any) -> Iterator[None]:
+	"""Set `conf[key]` for the duration, then put back what was there, including no key at all."""
+	had, previous = key in conf, conf.get(key)
+	conf[key] = value
+	try:
+		yield
+	finally:
+		if had:
+			conf[key] = previous
+		else:
+			conf.pop(key, None)

@@ -139,6 +139,54 @@ def test_a_ghost_user_fails_the_check_instead_of_passing_a_refusal() -> None:
 	assert "nobody@example.com does not exist" in outcomes[0].detail
 
 
+def test_a_config_value_is_set_for_the_run_and_put_back() -> None:
+	conf = {"disable_global_search": 0}
+	with report.config_value(conf, "disable_global_search", 1):
+		assert conf["disable_global_search"] == 1
+	assert conf == {"disable_global_search": 0}
+
+	absent: dict = {}
+	with report.config_value(absent, "disable_global_search", 1):
+		assert absent["disable_global_search"] == 1
+	assert absent == {}
+
+
+def test_a_config_value_is_put_back_when_the_run_fails() -> None:
+	conf: dict = {}
+	with pytest.raises(RuntimeError), report.config_value(conf, "disable_global_search", 1):
+		raise RuntimeError("setting up failed")
+	assert conf == {}
+
+
+def test_global_search_is_off_around_set_up_and_clean_up() -> None:
+	"""`run()` must switch indexing off before it builds the checks and keep it off until the rollback,
+	so no record the checks make is queued for search."""
+	tree = ast.parse(SECURITY.read_text(encoding="utf-8"))
+	run = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run")
+	withs = [n for n in ast.walk(run) if isinstance(n, ast.With)]
+	guarded = [
+		w
+		for w in withs
+		if any(
+			isinstance(item.context_expr, ast.Call)
+			and getattr(item.context_expr.func, "id", None) == "config_value"
+			and any(
+				isinstance(a, ast.Constant) and a.value == "disable_global_search"
+				for a in item.context_expr.args
+			)
+			for item in w.items
+		)
+	]
+	assert guarded, "run() does not switch global search off"
+	inside = {
+		n.func.id
+		for w in guarded
+		for n in ast.walk(w)
+		if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+	}
+	assert {"_set_up", "run_checks", "_clean_up"} <= inside
+
+
 def _names(node: ast.AST) -> set[str]:
 	return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
 

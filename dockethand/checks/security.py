@@ -19,7 +19,6 @@ module's demo user constants; every other check asks `who()`, and every switch o
 
 import dataclasses
 import json
-from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -40,13 +39,13 @@ from dockethand.checks.report import (
 	NEEDS_DEMO,
 	Check,
 	Skipped,
+	config_value,
 	exit_code,
 	failed,
 	require_user,
 	run_checks,
 	summary,
 )
-from dockethand.checks.traces import drop_search_updates, search_queue
 from dockethand.codec import dumps, loads
 from dockethand.context import user_context
 from dockethand.defaults import SCRIPTED
@@ -1929,9 +1928,9 @@ def _set_up(made: list[str]) -> list[Check]:
 	return checks()
 
 
-def _clean_up(made: list[str], commit: Callable[..., None], queued: Counter | None) -> list[str]:
-	"""Roll back, then clear what the run left in Frappe's cache and its search queue (which do not
-	roll back with the database) about records that are now gone. Each step that fails is reported
+def _clean_up(made: list[str], commit: Callable[..., None]) -> list[str]:
+	"""Roll back, then clear what the run left in Frappe's cache (which does not roll back with the
+	database) about records that are now gone. Each step that fails is reported
 	in the returned list instead of raising: a raise here would hide the checks' result, and
 	`bench execute` would run them all again."""
 	problems = []
@@ -1948,8 +1947,6 @@ def _clean_up(made: list[str], commit: Callable[..., None], queued: Counter | No
 		forget((*made, NO_BATCH_USER))
 		# Usage figures cached as Administrator by a check, counted from rows that are now gone.
 		frappe.cache.delete_keys(usage_figures.SUMMARY_PREFIX)
-		if queued is not None:
-			drop_search_updates(queued)
 	except Exception as error:
 		problems.append(f"clearing the cache: {type(error).__name__}: {error}")
 	return problems
@@ -1963,16 +1960,20 @@ def run() -> None:
 	made: list[str] = []
 	outcomes = None
 	setup_failure = None
-	queued = None
-	try:
-		queued = search_queue()
-		outcomes = run_checks(
-			_set_up(made), {} if who().demo else {DEMO: NEEDS_DEMO}, after_failure=frappe.clear_messages
-		)
-	except Exception as error:
-		setup_failure = error
-	finally:
-		problems = _clean_up(made, commit, queued)
+	# Frappe queues a saved document's search text in Redis at once, not at commit, and the scheduler
+	# indexes the queue later, so every user and record the checks make and roll back would end up in
+	# global search. The switch is read from this process's own copy of the site config
+	# (`frappe.local.conf`): other processes and the shared queue are untouched, and the site's own
+	# value, set or absent, comes back afterwards.
+	with config_value(frappe.local.conf, "disable_global_search", 1):
+		try:
+			outcomes = run_checks(
+				_set_up(made), {} if who().demo else {DEMO: NEEDS_DEMO}, after_failure=frappe.clear_messages
+			)
+		except Exception as error:
+			setup_failure = error
+		finally:
+			problems = _clean_up(made, commit)
 	if setup_failure is not None:
 		# A stand-in the site refused explains itself; anything else is shown as it came.
 		reason = (
