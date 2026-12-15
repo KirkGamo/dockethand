@@ -187,7 +187,7 @@ dockethand/              the Frappe app
   mcp/                   the MCP endpoint that serves the read tools
   dockethand/doctype/    Dockethand's eight doctypes
   demo/                  the seed: steps, data tables, snapshot and reset, and the D365 samples
-  checks/security.py     permission and write-path checks run against the seeded site
+  checks/                the site security check: all of it on the seeded site, what needs only the app anywhere
   public/                the panel (Vue, plain JS modules, SCSS) and the Tasman Ridge marks
   api.py, jobs.py, store.py, realtime.py, settings.py, hooks.py
 docker/                  Dockerfile, compose.yaml, .env.example, README
