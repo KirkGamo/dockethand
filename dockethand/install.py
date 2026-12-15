@@ -47,8 +47,7 @@ def fill_in_settings() -> None:
 	a site that has the app the marker is current and stays, so allowlist rows an administrator
 	removed are not added back.
 	"""
-	if allowlists_marker_is_stale():
-		clear_allowlists_marker()
+	clear_allowlists_marker()
 	ensure_defaults()
 
 
