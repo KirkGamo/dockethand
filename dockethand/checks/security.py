@@ -3,18 +3,23 @@
 	bench --site <site> execute dockethand.checks.security.run
 
 Everything runs in one transaction that is rolled back at the end, and committing is blocked while the
-checks run, so the site is left exactly as it was. It prints one line per check and exits non-zero if
-any check fails.
+checks run; afterwards the cache entries the run filled are cleared (`_clean_up`). It prints one line
+per check and exits non-zero if any check fails, if none could run, or if setting up or cleaning up
+failed.
 
 On the demo site (`dockethand.boot.is_demo_site`) every check runs, as the demo's own users. On any
 other site the checks act as stand-in users created inside the transaction (dockethand/checks/people.py),
 and the checks marked `DEMO`, which need the demo's items, suppliers, projects, prices or heats, are
-reported as skipped. Checks that only the demo data can exercise still use the module's demo user
-constants; every other check asks `who()`.
+reported as skipped. A check whose meaning rests on something the site may have changed (a record type
+on Dockethand's allowlist, a permission ERPNext ships) states it with `premise`, which skips the check
+elsewhere and fails it on the demo site. Checks that only the demo data can exercise still use the
+module's demo user constants; every other check asks `who()`, and every switch of user goes through
+`_become`, which refuses a user that does not exist.
 """
 
 import dataclasses
 import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -24,13 +29,24 @@ import frappe.client
 from frappe.utils.password import set_encrypted_password
 
 import dockethand.readiness as readiness
-from dockethand import api, usage, usage_workspace
+from dockethand import api, usage, usage_figures, usage_workspace
 from dockethand.access import DOCKETHAND_USER_ROLE, store_writes
 from dockethand.agent import actions
 from dockethand.agent.tooling import ToolContext, ToolKind, ToolResult
 from dockethand.boot import is_demo_site
-from dockethand.checks.people import People, demo_people, forget, stand_in_people
-from dockethand.checks.report import DEMO, NEEDS_DEMO, Check, failed, run_checks, summary
+from dockethand.checks.people import People, StandInRefused, demo_people, forget, stand_in_people
+from dockethand.checks.report import (
+	DEMO,
+	NEEDS_DEMO,
+	Check,
+	Skipped,
+	exit_code,
+	failed,
+	require_user,
+	run_checks,
+	summary,
+)
+from dockethand.checks.traces import drop_search_updates, search_queue
 from dockethand.codec import dumps, loads
 from dockethand.context import user_context
 from dockethand.defaults import SCRIPTED
@@ -87,6 +103,8 @@ MESSAGE = "Dockethand Chat Message"
 SETTINGS = "Dockethand Settings"
 # Field names that would reach SQL as something other than a plain column if they were let through.
 UNSAFE_FIELDS = ("item.name", "tabItem.name", "`name`", "name`", "count(name)", "sum(valuation_rate)", "*")
+# What the read tools tell the model about a field name that is not a field (dockethand/tools/base.py).
+UNKNOWN_FIELD = "has no field"
 
 
 class CheckFailed(AssertionError):
@@ -110,13 +128,88 @@ def who() -> People:
 	return _people[-1]
 
 
+def _become(user: str) -> None:
+	"""Act as `user`, who must exist. A user who does not has no roles and is refused everything, so a
+	refusal seen as them would pass for the wrong reason."""
+	frappe.set_user(require_user(user, _user_exists))
+
+
+def premise(condition: bool, need: str) -> None:
+	"""Something a check's meaning rests on. The demo site must meet it, so there it is a failure;
+	on another site the check is skipped with `need` (worded to follow a count) as the reason."""
+	if condition:
+		return
+	if who().demo:
+		raise CheckFailed(f"the demo site no longer meets this check's premise: it should {need}")
+	raise Skipped(need)
+
+
+def _allowed(*doctypes: str) -> bool:
+	return all(doctype in config().allowed_doctypes for doctype in doctypes)
+
+
+def _reads(user: str, doctype: str) -> bool:
+	return bool(frappe.has_permission(doctype, "read", user=require_user(user, _user_exists)))
+
+
+def _user_exists(user: str) -> bool:
+	return bool(frappe.db.exists("User", user))
+
+
+def _on_allowlist(*doctypes: str) -> None:
+	for doctype in doctypes:
+		premise(_allowed(doctype), f"need {doctype} on Dockethand's allowlist")
+
+
+def _refused_by_erpnext(user: str, role: str, doctype: str) -> None:
+	premise(not _reads(user, doctype), f"need the {role}'s roles refused {doctype}, as ERPNext ships them")
+
+
+def _read_by_erpnext(user: str, role: str, *doctypes: str) -> None:
+	for doctype in doctypes:
+		premise(_reads(user, doctype), f"need the {role}'s roles to read {doctype}, as ERPNext ships them")
+
+
+def _runs_report(user: str, report: str) -> bool:
+	"""Frappe's own two tests for running a report: its roles, and report permission on its record type."""
+	if not frappe.db.exists("Report", report):
+		return False
+	_become(user)
+	try:
+		doc = frappe.get_doc("Report", report)
+		return bool(doc.is_permitted()) and bool(frappe.has_permission(doc.ref_doctype, "report"))
+	finally:
+		frappe.set_user("Administrator")
+
+
+def _restricted(user: str, doctype: str, *fields: str) -> bool:
+	"""Whether each field exists at a permission level the user may not read."""
+	meta = frappe.get_meta(doctype)
+	levels = set(meta.get_permlevel_access("read", user=require_user(user, _user_exists)))
+	return all(
+		(df := meta.get_field(field)) is not None and df.permlevel and df.permlevel not in levels
+		for field in fields
+	)
+
+
+def _premised(check: Callable[[], str], *premises: Callable[[], None]) -> Callable[[], str]:
+	"""`check`, run once every premise holds."""
+
+	def run() -> str:
+		for holds in premises:
+			holds()
+		return check()
+
+	return run
+
+
 def _demo(label: str, run: Callable[[], str]) -> Check:
 	"""A check that needs the demo's records, skipped on any other site."""
 	return Check(label, run, (DEMO,))
 
 
 def _tool(user: str, name: str, tool_input: dict[str, Any]) -> ToolResult:
-	frappe.set_user(user)
+	_become(user)
 	ctx = ToolContext(
 		user=user_context(user),
 		session_id="ses_check",
@@ -198,8 +291,9 @@ def heat_needs_batch_read() -> str:
 			"roles": [{"role": "Manufacturing User"}, {"role": DOCKETHAND_USER_ROLE}],
 		}
 	).insert(ignore_permissions=True)
-	expect(not frappe.has_permission("Batch", "read", user=NO_BATCH_USER), "the user can read Batch")
-	expect(frappe.has_permission("Stock Entry", "read", user=NO_BATCH_USER), "the check proves nothing")
+	_on_allowlist("Batch", "Serial and Batch Bundle", "Stock Entry")
+	_refused_by_erpnext(NO_BATCH_USER, "Manufacturing User", "Batch")
+	_read_by_erpnext(NO_BATCH_USER, "Manufacturing User", "Stock Entry")
 	return refused(NO_BATCH_USER, "trace_heat", {"heat": RECALLED_HEAT}, "permission")
 
 
@@ -350,7 +444,7 @@ def _conversation(user: str) -> ToolContext:
 				"client_ref": f"fm-security-{frappe.generate_hash(length=8)}",
 			}
 		).insert(ignore_permissions=True)
-	frappe.set_user(user)
+	_become(user)
 	return ToolContext(
 		user=user_context(user),
 		session_id=session.name,
@@ -414,7 +508,7 @@ def dry_run_leaves_nothing() -> str:
 def others_cannot_decide(call: Callable[[str], dict[str, Any]]) -> Callable[[], str]:
 	def check() -> str:
 		action = _proposed(PURCHASING)
-		frappe.set_user(PROJECT_MANAGER)
+		_become(PROJECT_MANAGER)
 		code = not_found(call(action))
 		frappe.set_user("Administrator")
 		status = frappe.db.get_value(ACTION, action, "status")
@@ -426,10 +520,10 @@ def others_cannot_decide(call: Callable[[str], dict[str, Any]]) -> Callable[[], 
 
 def others_cannot_discard_draft() -> str:
 	action = _proposed(PURCHASING)
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	expect(bool(api.confirm_action(action).get("ok")), "the owner could not confirm")
 	name = frappe.db.get_value(ACTION, action, "result_name")
-	frappe.set_user(PROJECT_MANAGER)
+	_become(PROJECT_MANAGER)
 	code = not_found(api.discard_draft(action))
 	frappe.set_user("Administrator")
 	expect(bool(frappe.db.exists("Purchase Order", name)), "the draft was deleted")
@@ -450,7 +544,7 @@ def tampered_payload() -> str:
 	with store_writes():
 		frappe.db.set_value(ACTION, action, "payload", dumps(payload))
 	orders = _count("Purchase Order")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	code = _refused_as_changed(api.confirm_action(action))
 	expect(_count("Purchase Order") == orders, "a purchase order was created")
 	return code
@@ -461,14 +555,14 @@ def replayed_hash() -> str:
 	first = _proposed(PURCHASING)
 	second = _proposed(PURCHASING, {**ORDER, "lines": [{"item": "FAS-M20-60", "quantity": 1000}]})
 	other = frappe.db.get_value(ACTION, first, "payload_hash")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	return _refused_as_changed(api.confirm_action(second, payload_hash=other))
 
 
 def confirm_twice() -> str:
 	action = _proposed(PURCHASING)
 	orders = _count("Purchase Order")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	first = api.confirm_action(action)
 	second = api.confirm_action(action)
 	expect(bool(first.get("ok") and second.get("ok")), f"answered {first} then {second}")
@@ -483,11 +577,11 @@ def confirm_twice() -> str:
 
 def submitted_never_deleted() -> str:
 	action = _proposed(PURCHASING)
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	name = api.confirm_action(action)["action"]["doc"]["name"]
 	frappe.set_user("Administrator")
 	frappe.get_doc("Purchase Order", name).submit()
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	response = api.discard_draft(action)
 	expect(not response.get("ok"), f"answered {response}")
 	frappe.set_user("Administrator")
@@ -501,7 +595,7 @@ def expired_not_confirmed() -> str:
 	with store_writes():
 		frappe.db.set_value(ACTION, action, "expires_at", to_db(utcnow()))
 	orders = _count("Purchase Order")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	response = api.confirm_action(action)
 	expect(not response.get("ok") and response["action"]["status"] == "expired", f"answered {response}")
 	expect(_count("Purchase Order") == orders, "a purchase order was created")
@@ -563,12 +657,12 @@ def receipt_after_reused_name() -> str:
 	"""A draft deleted outside Dockethand whose name a later draft takes: the old receipt says the draft
 	is gone and links nothing, and discarding it leaves the new document alone."""
 	first = _proposed(PURCHASING)
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	name = api.confirm_action(first)["action"]["doc"]["name"]
 	frappe.set_user("Administrator")
 	frappe.delete_doc("Purchase Order", name)
 	second = _proposed(PURCHASING)
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	reused = api.confirm_action(second)["action"]["doc"]["name"]
 	expect(reused == name, f"the name was not reused ({reused} after {name}), so this proves nothing")
 	old = api.get_session(frappe.db.get_value(ACTION, first, "session"))
@@ -598,14 +692,14 @@ def superseded_not_confirmed() -> str:
 				"client_ref": f"fm-security-{frappe.generate_hash(length=8)}",
 			}
 		).insert(ignore_permissions=True)
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	later = dataclasses.replace(ctx, turn_id=turn.name)
 	second = get_registry().run(
 		"propose_purchase_order", {**ORDER, "lines": [{"item": "FAS-M20-60", "quantity": 1000}]}, later
 	)
 	expect(not second.is_error, f"the second was refused: {_message(second)}")
 	orders = _count("Purchase Order")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	response = api.confirm_action(first.action_id)
 	expect(not response.get("ok") and response["action"]["status"] == "superseded", f"answered {response}")
 	expect(_count("Purchase Order") == orders, "a purchase order was created")
@@ -645,7 +739,7 @@ def card_method(user: str, name: str) -> Callable[[], str]:
 	otherwise: select permission, which `get_list` accepts, is not enough."""
 
 	def check() -> str:
-		frappe.set_user(user)
+		_become(user)
 		try:
 			doctype = cards.COUNTS[name]
 			method = getattr(cards, name)
@@ -672,7 +766,10 @@ def card_checks() -> list[Check]:
 	items.append(
 		Check(
 			"supervisor: overdue tasks card refused",
-			lambda: _as(people.supervisor, lambda: raises(frappe.PermissionError, cards.overdue_tasks)),
+			_premised(
+				lambda: _as(people.supervisor, lambda: raises(frappe.PermissionError, cards.overdue_tasks)),
+				lambda: _refused_by_erpnext(people.supervisor, "supervisor", "Task"),
+			),
 		)
 	)
 	return items
@@ -690,7 +787,7 @@ def _signed_off(
 	ctx = _conversation(user)
 	created = get_registry().run(tool, tool_input or ORDER, ctx)
 	expect(not created.is_error and bool(created.action_id), f"not proposed: {_message(created)}")
-	frappe.set_user(user)
+	_become(user)
 	response = api.confirm_action(created.action_id)
 	expect(bool(response.get("ok")), f"not signed off: {response}")
 	return ctx, str(created.action_id), response["action"]["doc"]["name"]
@@ -710,7 +807,7 @@ def _next_turn(ctx: ToolContext) -> ToolContext:
 				"client_ref": f"fm-security-{frappe.generate_hash(length=8)}",
 			}
 		).insert(ignore_permissions=True)
-	frappe.set_user(ctx.user.user)
+	_become(ctx.user.user)
 	return dataclasses.replace(ctx, turn_id=turn.name)
 
 
@@ -731,7 +828,7 @@ def change_signed_off_stays_draft() -> str:
 	change = _change(ctx)
 	expect(not change.is_error and bool(change.action_id), f"not proposed: {_message(change)}")
 	expect(_order_figures(name) == (0, 2000.0, 7176.0), "the dry run changed the draft")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	response = api.confirm_action(change.action_id)
 	expect(bool(response.get("ok")), f"not signed off: {response}")
 	docstatus, qty, total = _order_figures(name)
@@ -740,7 +837,7 @@ def change_signed_off_stays_draft() -> str:
 	frappe.set_user("Administrator")
 	modified_by = frappe.db.get_value("Purchase Order", name, "modified_by")
 	expect(modified_by == PURCHASING, f"saved by {modified_by}")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	refusal = api.discard_draft(change.action_id)
 	expect(not refusal.get("ok") and refusal["error"]["code"] == "not_draft", f"answered {refusal}")
 	return f"{name} 2,000 to 2,500, total 7,176.00 to {total:,.2f}, still a draft"
@@ -755,7 +852,7 @@ def _sign_off_change(ctx: ToolContext, tool_input: dict[str, Any]) -> tuple[dict
 	preview = loads(frappe.db.get_value(ACTION, change.action_id, "preview"), {})
 	doctype, name = preview["target"]["doctype"], preview["target"]["name"]
 	before = frappe.get_doc(doctype, name).modified
-	frappe.set_user(ctx.user.user)
+	_become(ctx.user.user)
 	response = api.confirm_action(change.action_id)
 	expect(bool(response.get("ok")), f"not signed off: {response}")
 	frappe.set_user("Administrator")
@@ -863,7 +960,7 @@ def change_without_write_refused() -> str:
 	"""A Dockethand User who may read the draft but not write it cannot change it, even though Dockethand
 	prepared it."""
 	_ctx, _created, name = _signed_off()
-	frappe.set_user(SUPERVISOR)
+	_become(SUPERVISOR)
 	expect(frappe.has_permission("Purchase Order", "read", doc=name), "the supervisor cannot read it")
 	expect(not frappe.has_permission("Purchase Order", "write", doc=name), "the supervisor may write it")
 	return change_refused(SUPERVISOR, name, "permission")
@@ -873,12 +970,12 @@ def change_of_other_users_draft() -> str:
 	"""Another Dockethand User with write permission on the draft may change it: ERPNext's write
 	permission is the rule, not who signed off the draft."""
 	_ctx, _created, name = _signed_off()
-	frappe.set_user(MANAGING_DIRECTOR)
+	_become(MANAGING_DIRECTOR)
 	expect(frappe.has_permission("Purchase Order", "write", doc=name), "the director cannot write it")
 	ctx = _conversation(MANAGING_DIRECTOR)
 	change = _change(ctx, {**MORE_BOLTS, "document": name})
 	expect(not change.is_error, f"refused: {_message(change)}")
-	frappe.set_user(MANAGING_DIRECTOR)
+	_become(MANAGING_DIRECTOR)
 	response = api.confirm_action(change.action_id)
 	expect(bool(response.get("ok")), f"not signed off: {response}")
 	frappe.set_user("Administrator")
@@ -899,7 +996,7 @@ def change_of_submitted_refused() -> str:
 def change_not_prepared_refused() -> str:
 	"""A draft Dockethand did not prepare, here a copy of one it did, is refused."""
 	_ctx, _created, name = _signed_off()
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	copy = frappe.copy_doc(frappe.get_doc("Purchase Order", name)).insert()
 	expect(copy.docstatus == 0, "the copy is not a draft")
 	return change_refused(PURCHASING, copy.name, "did not prepare")
@@ -919,12 +1016,12 @@ def stale_change_refused() -> str:
 	ctx, _created, name = _signed_off()
 	change = _change(ctx)
 	expect(not change.is_error, f"not proposed: {_message(change)}")
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	doc = frappe.get_doc("Purchase Order", name)
 	doc.items[0].qty = 2100
 	doc.save()
 	edited = _order_figures(name)
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	response = api.confirm_action(change.action_id)
 	code = _refused_as_changed(response)
 	expect("Someone changed" in str(response["error"].get("message")), f"answered {response}")
@@ -938,7 +1035,7 @@ def change_submitted_after_docket_refused() -> str:
 	expect(not change.is_error, f"not proposed: {_message(change)}")
 	frappe.set_user("Administrator")
 	frappe.get_doc("Purchase Order", name).submit()
-	frappe.set_user(PURCHASING)
+	_become(PURCHASING)
 	code = _refused_as_changed(api.confirm_action(change.action_id))
 	expect(_order_figures(name) == (1, 2000.0, 7176.0), "the submitted order changed")
 	return code
@@ -1057,7 +1154,7 @@ def _mcp(
 		headers["Mcp-Name"] = params["name"]
 	if origin:
 		headers["Origin"] = origin
-	frappe.set_user(user)
+	_become(user)
 	body = (
 		raw
 		if raw is not None
@@ -1203,6 +1300,9 @@ def mcp_write_tool_not_callable() -> str:
 
 def mcp_receivables_as_in_the_panel() -> str:
 	"""The managing director gets the panel's figures; the supervisor gets the panel's refusal."""
+	_on_allowlist("Sales Invoice")
+	_read_by_erpnext(who().director, "managing director", "Sales Invoice")
+	_refused_by_erpnext(who().supervisor, "supervisor", "Sales Invoice")
 	_mcp_settings()
 	arguments = {"more_than_days": 30}
 	answer = _mcp_result(_mcp_call(who().director, "get_overdue_receivables", arguments))
@@ -1215,13 +1315,18 @@ def mcp_receivables_as_in_the_panel() -> str:
 	expect("permission" in text, f"refused without saying why: {text}")
 	panel_refusal = _tool(who().supervisor, "get_overdue_receivables", arguments)
 	expect(text == mcp_protocol.readable(panel_refusal), f"not the panel's refusal: {text}")
+	if "display" not in (panel.content or {}):
+		# With no overdue invoice both answers are the same "none" sentence: the figures are untested.
+		return f"{panel.summary}; no overdue invoices, so no figures to compare; supervisor refused"
 	return f"{panel.summary}; supervisor refused"
 
 
 def mcp_calls_logged() -> str:
 	"""Each call is a Dockethand Tool Log row of the caller's, marked MCP, refusals included."""
-	_mcp_settings()
 	director_user, supervisor_user = who().director, who().supervisor
+	_on_allowlist("Item", "Bin")
+	_read_by_erpnext(director_user, "managing director", "Item", "Bin")
+	_mcp_settings()
 	before = {user: len(_mcp_rows(user)) for user in (director_user, supervisor_user)}
 	_mcp_call(director_user, "get_reorder_status", {})
 	_mcp_call(supervisor_user, "list_records", {"doctype": "Sales Invoice"})
@@ -1241,6 +1346,8 @@ def mcp_calls_logged() -> str:
 
 def mcp_hourly_limit() -> str:
 	owner = who().owner
+	_on_allowlist("Item", "Bin")
+	_read_by_erpnext(owner, "project manager", "Item", "Bin")
 	used = len(
 		frappe.get_all(
 			"Dockethand Tool Log",
@@ -1267,6 +1374,8 @@ def mcp_hourly_limit() -> str:
 def mcp_body_limit() -> str:
 	"""An oversized body runs and logs nothing; a large but allowed one is logged in part."""
 	owner = who().owner
+	_on_allowlist("Item", "Bin")
+	_read_by_erpnext(owner, "project manager", "Item", "Bin")
 	_mcp_settings()
 	rows = len(_mcp_rows(owner))
 	huge = "x" * (mcp_protocol.MAX_BODY_BYTES + 1)
@@ -1283,7 +1392,13 @@ def frappe_mcp_off() -> str:
 	"""Frappe's own MCP server would offer generic create, update, delete and method tools that bypass
 	Dockethand's allowlists, sign-off and log. Dockethand switches it off at install, and the demo seed does too."""
 	enabled = frappe.db.get_single_value("System Settings", "enable_mcp")
-	expect(not enabled, "System Settings enable_mcp is on: /api/v2/mcp is open to every system user")
+	expect(
+		not enabled,
+		"System Settings Enable MCP is on. Dockethand switches Frappe's own MCP server off when it is "
+		"installed, because /api/v2/mcp gives every system user, and any MCP client with one of their API "
+		"keys, generic create, update, delete and method tools outside Dockethand's allowlists, sign-off "
+		"and log (docs/mcp.md). If an administrator turned it on deliberately, this failure is expected",
+	)
 	return "enable_mcp is 0"
 
 
@@ -1326,43 +1441,85 @@ def checks() -> list[Check]:
 	session, turn = _owner_session()
 	people = who()
 	sup, owner = people.supervisor, people.owner
+	# What the supervisor checks rest on, which a site other than the demo may have changed.
+	invoices_refused = (
+		lambda: _on_allowlist("Sales Invoice"),
+		lambda: _refused_by_erpnext(sup, "supervisor", "Sales Invoice"),
+	)
+	items_read = (lambda: _on_allowlist("Item"), lambda: _read_by_erpnext(sup, "supervisor", "Item"))
+	receivables_refused = (
+		lambda: premise(
+			"Accounts Receivable" in config().allowed_reports,
+			"need Accounts Receivable on Dockethand's allowlist",
+		),
+		lambda: premise(
+			not _runs_report(sup, "Accounts Receivable"),
+			"need the supervisor's roles refused Accounts Receivable, as ERPNext ships them",
+		),
+	)
+	companies_restricted = (
+		*items_read,
+		lambda: premise(
+			_restricted(sup, "Item", "restrict_to_companies", "allowed_companies"),
+			"need Item's company restriction fields at a permission level the supervisor's roles lack, "
+			"as ERPNext ships them",
+		),
+	)
 	items: list[Check] = [
 		Check(
 			"supervisor: list Sales Invoice refused",
-			lambda: refused(sup, "list_records", {"doctype": "Sales Invoice"}, "permission"),
+			_premised(
+				lambda: refused(sup, "list_records", {"doctype": "Sales Invoice"}, "permission"),
+				*invoices_refused,
+			),
 		),
 		Check(
 			"supervisor: search Sales Invoice refused",
-			lambda: refused(
-				sup, "search_records", {"doctype": "Sales Invoice", "text": "SINV"}, "permission"
+			_premised(
+				lambda: refused(
+					sup, "search_records", {"doctype": "Sales Invoice", "text": "SINV"}, "permission"
+				),
+				*invoices_refused,
 			),
 		),
 		Check(
 			"supervisor: get Sales Invoice refused",
-			lambda: refused(
-				sup,
-				"get_record",
-				{"doctype": "Sales Invoice", "name": _any_name("Sales Invoice")},
-				"permission",
+			_premised(
+				lambda: refused(
+					sup,
+					"get_record",
+					{"doctype": "Sales Invoice", "name": _any_name("Sales Invoice")},
+					"permission",
+				),
+				*invoices_refused,
 			),
 		),
 		Check(
 			"supervisor: Accounts Receivable refused",
-			lambda: refused(sup, "run_report", {"report": "Accounts Receivable"}, "permission"),
+			_premised(
+				lambda: refused(sup, "run_report", {"report": "Accounts Receivable"}, "permission"),
+				*receivables_refused,
+			),
 		),
 		Check(
 			"supervisor: filter on a restricted field refused",
-			lambda: refused(
-				sup,
-				"list_records",
-				{"doctype": "Item", "filters": [{"field": "restrict_to_companies", "value": 1}]},
-				"restricted",
+			_premised(
+				lambda: refused(
+					sup,
+					"list_records",
+					{"doctype": "Item", "filters": [{"field": "restrict_to_companies", "value": 1}]},
+					"restricted",
+				),
+				*companies_restricted,
 			),
 		),
 		Check(
 			"supervisor: restricted field as a column refused",
-			lambda: refused(
-				sup, "list_records", {"doctype": "Item", "fields": ["allowed_companies"]}, "restricted"
+			_premised(
+				lambda: refused(
+					sup, "list_records", {"doctype": "Item", "fields": ["allowed_companies"]}, "restricted"
+				),
+				*companies_restricted,
 			),
 		),
 	]
@@ -1386,17 +1543,33 @@ def checks() -> list[Check]:
 		items += [
 			Check(
 				f"field name {field!r} refused as a column",
-				lambda field=field: refused(sup, "list_records", {"doctype": "Item", "fields": [field]}),
+				_premised(
+					lambda field=field: refused(
+						sup, "list_records", {"doctype": "Item", "fields": [field]}, UNKNOWN_FIELD
+					),
+					*items_read,
+				),
 			),
 			Check(
 				f"field name {field!r} refused in a filter",
-				lambda field=field: refused(
-					sup, "list_records", {"doctype": "Item", "filters": [{"field": field, "value": "x"}]}
+				_premised(
+					lambda field=field: refused(
+						sup,
+						"list_records",
+						{"doctype": "Item", "filters": [{"field": field, "value": "x"}]},
+						UNKNOWN_FIELD,
+					),
+					*items_read,
 				),
 			),
 			Check(
 				f"field name {field!r} refused as the sort",
-				lambda field=field: refused(sup, "list_records", {"doctype": "Item", "order_by": field}),
+				_premised(
+					lambda field=field: refused(
+						sup, "list_records", {"doctype": "Item", "order_by": field}, UNKNOWN_FIELD
+					),
+					*items_read,
+				),
 			),
 		]
 	items += [
@@ -1618,7 +1791,7 @@ def _checklist_shows_no_key() -> str:
 	set_encrypted_password(SETTINGS, SETTINGS, CHECKLIST_KEY, "api_key")
 	# Switched off, so the answer has a sentence in it to search.
 	frappe.db.set_single_value(SETTINGS, "enabled", 0)
-	frappe.set_user(who().director)
+	_become(who().director)
 	expect("System Manager" in frappe.get_roles(), "the managing director is not a System Manager")
 	expect(load_config().api_key == CHECKLIST_KEY, "the stored key was not read back")
 	answer = json.dumps(readiness.missing_pieces())
@@ -1646,7 +1819,7 @@ def readiness_checks() -> list[Check]:
 
 
 def _as(user: str, call: Callable[[], str]) -> str:
-	frappe.set_user(user)
+	_become(user)
 	return call()
 
 
@@ -1677,19 +1850,27 @@ def _listed(session: str, expected: bool) -> str:
 	return f"{len(seen)} own rows"
 
 
+_switched_on: list[str] = []
+
+
 def _send_not_found(user: str, **message: Any) -> str:
-	"""send_message refuses with `disabled` or `not_configured` before it looks at the session. On a
-	site where Dockethand is switched off or has no model yet, it is switched on here with the scripted
-	provider, inside the transaction, so the check reaches the session. No model is called either way:
-	another user's session or turn is refused before any turn is queued."""
+	"""send_message refuses with `disabled` or `not_configured` before it looks at the session. On any
+	site, the demo site included, where a new turn could not run (Dockethand switched off, or no key,
+	endpoint or model for its provider, as `Config.configured` judges it), Dockethand is switched on
+	with the scripted provider inside the transaction, so the check reaches the session. No model is
+	called either way: another user's session or turn is refused before any turn is queued."""
 	frappe.set_user("Administrator")
-	note = ""
 	current = load_config()
 	if not (current.enabled and current.configured):
+		why = "switched off" if not current.enabled else "no key, endpoint or model for its provider"
 		frappe.db.set_single_value(SETTINGS, {"enabled": 1, "provider": SCRIPTED})
-		note = " (Dockethand switched on with the scripted provider for this check)"
-	frappe.set_user(user)
-	return not_found(api.send_message(**message)) + note
+		_switched_on.append(
+			f" (Dockethand could not run a turn here, {why}, so it was switched on with the scripted "
+			"provider for this check)"
+		)
+	_become(user)
+	# Both send_message checks say so: the second finds it already switched on in the transaction.
+	return not_found(api.send_message(**message)) + "".join(_switched_on[:1])
 
 
 def _sees_none(doctype: str, session: str, turn: str) -> str:
@@ -1719,38 +1900,96 @@ def _insert_log() -> None:
 	).insert(ignore_permissions=True)
 
 
+BANNER = (
+	"This is not the demo site. The check creates five users (four stand-ins and one for the Batch "
+	"check) inside a transaction that it rolls back, so nothing is committed.",
+	"Creating a User runs this site's own User hooks at once, such as a Server Script or another "
+	"app's doc_events, which may send mail or call other systems; webhooks, notifications and "
+	"realtime updates wait for a commit and never fire.",
+	"Run it on a copy of the site first.",
+)
+
+
+def _set_up(made: list[str]) -> list[Check]:
+	"""Choose the people, say what the run will do, and build the checks. Stand-ins are added to `made`
+	as they are created."""
+	frappe.set_user("Administrator")
+	if is_demo_site():
+		_people.append(demo_people())
+		return checks()
+	for line in BANNER:
+		print(line)
+	missing: dict[str, list[str]] = {}
+	people = stand_in_people(made, missing)
+	_people.append(people)
+	print(f"Stand-ins: {people.describe()}.")
+	for title, roles in missing.items():
+		if roles:
+			print(f"The stand-in {title.lower()} lacks roles this site does not have: {', '.join(roles)}.")
+	return checks()
+
+
+def _clean_up(made: list[str], commit: Callable[..., None], queued: Counter | None) -> list[str]:
+	"""Roll back, then clear what the run left in Frappe's cache and its search queue (which do not
+	roll back with the database) about records that are now gone. Each step that fails is reported
+	in the returned list instead of raising: a raise here would hide the checks' result, and
+	`bench execute` would run them all again."""
+	problems = []
+	frappe.db.commit = commit
+	try:
+		frappe.db.rollback()
+	except Exception as error:
+		problems.append(f"rolling back: {type(error).__name__}: {error}")
+	frappe.set_user("Administrator")
+	_people.clear()
+	_switched_on.clear()
+	try:
+		# The users one check makes are rolled back too, along with the stand-ins.
+		forget((*made, NO_BATCH_USER))
+		# Usage figures cached as Administrator by a check, counted from rows that are now gone.
+		frappe.cache.delete_keys(usage_figures.SUMMARY_PREFIX)
+		if queued is not None:
+			drop_search_updates(queued)
+	except Exception as error:
+		problems.append(f"clearing the cache: {type(error).__name__}: {error}")
+	return problems
+
+
 def run() -> None:
-	"""Run every check this site can run, print one line each and a summary, and exit 1 if any failed."""
+	"""Run every check this site can run, print one line each and a summary, and exit 1 if any failed,
+	if none could run, or if setting up or cleaning up failed."""
 	commit = frappe.db.commit
 	frappe.db.commit = _commit_blocked
-	people: People | None = None
+	made: list[str] = []
+	outcomes = None
+	setup_failure = None
+	queued = None
 	try:
-		frappe.set_user("Administrator")
-		demo = is_demo_site()
-		people = demo_people() if demo else stand_in_people()
-		_people.append(people)
-		if not demo:
-			print(
-				"Not the demo site: the checks act as stand-ins created for this run and rolled back "
-				f"({people.describe()}); the checks that need the demo data are skipped."
-			)
+		queued = search_queue()
 		outcomes = run_checks(
-			checks(), {} if demo else {DEMO: NEEDS_DEMO}, after_failure=frappe.clear_messages
+			_set_up(made), {} if who().demo else {DEMO: NEEDS_DEMO}, after_failure=frappe.clear_messages
 		)
 	except Exception as error:
-		# Setting up the run failed (a stand-in user, the owner's session): no check can be trusted.
-		print(f"FAIL  setting up the checks: {type(error).__name__}: {error}")
-		raise SystemExit(1) from error
+		setup_failure = error
 	finally:
-		frappe.db.rollback()
-		frappe.db.commit = commit
-		frappe.set_user("Administrator")
-		_people.clear()
-		# The user one check makes is rolled back too, along with the stand-ins.
-		forget((*(people.stand_ins if people else ()), NO_BATCH_USER))
-	names = failed(outcomes)
-	if names:
-		print("Failed: " + "; ".join(names))
-	print(summary(outcomes))
-	if names:
+		problems = _clean_up(made, commit, queued)
+	if setup_failure is not None:
+		# A stand-in the site refused explains itself; anything else is shown as it came.
+		reason = (
+			str(setup_failure)
+			if isinstance(setup_failure, StandInRefused)
+			else f"{type(setup_failure).__name__}: {setup_failure}"
+		)
+		print(f"FAIL  setting up the checks: {reason}")
+	if outcomes is not None:
+		names = failed(outcomes)
+		if names:
+			print("Failed: " + "; ".join(names))
+		print(summary(outcomes))
+	for problem in problems:
+		print(
+			f"FAIL  cleaning up after the checks, {problem}. The results above stand; "
+			"run `bench --site <site> clear-cache` to drop anything the checks left cached"
+		)
+	if setup_failure is not None or problems or outcomes is None or exit_code(outcomes):
 		raise SystemExit(1)
