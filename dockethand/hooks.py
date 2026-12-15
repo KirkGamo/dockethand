@@ -71,12 +71,12 @@ after_install = [
 	"dockethand.usage_workspace.ensure_usage_workspace",
 ]
 after_migrate = [
-	"dockethand.settings.ensure_defaults",
+	"dockethand.install.fill_in_settings",
 	"dockethand.usage_workspace.ensure_usage_workspace_on_migrate",
 ]
 # Frappe deletes the Dockethand module on uninstall; this clears the two things the app wrote outside
 # it, so a reinstall starts as a first install does (dockethand/uninstall.py says what stays, and why).
-after_uninstall = ["dockethand.uninstall.after_uninstall"]
+after_uninstall = []
 
 # A Dockethand User reads only their own sessions, turns, actions and tool log entries
 # (docs/contracts.md section 7).
