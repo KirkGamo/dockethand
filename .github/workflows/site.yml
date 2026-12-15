@@ -164,7 +164,6 @@ jobs:
           path: |
             rehearsal.md
             tests/smoke/*.log
-            tests/smoke/*.png
             ci-logs/
           if-no-files-found: ignore
 
