@@ -157,3 +157,53 @@ jobs:
       - name: Tear down
         if: always()
         run: $COMPOSE down -v --remove-orphans
+
+  # The image above installs the app with `uv pip install -e` and `bench build`. This proves the
+  # install guide's way instead: `bench get-app` and `install-app` on the stock ERPNext image's bench.
+  get-app:
+    name: bench get-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # bench get-app takes the checked-out branch's name; a pull request is checked out detached.
+      - name: Name the checked-out commit's branch
+        run: git checkout -B get-app-check
+
+      - name: Start MariaDB and Redis
+        run: |
+          admin=$(openssl rand -hex 16)
+          db=$(openssl rand -hex 16)
+          echo "::add-mask::$admin"
+          echo "::add-mask::$db"
+          echo "ADMIN_PASSWORD=$admin" >> "$GITHUB_ENV"
+          echo "DB_ROOT_PASSWORD=$db" >> "$GITHUB_ENV"
+          docker network create bench
+          docker run -d --name db --network bench -e MARIADB_ROOT_PASSWORD="$db" mariadb:11.8 \
+            --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci \
+            --skip-character-set-client-handshake --innodb-snapshot-isolation=OFF
+          docker run -d --name redis --network bench redis:6.2-alpine
+          for _ in $(seq 60); do
+            docker exec db healthcheck.sh --connect --innodb_initialized && exit 0
+            sleep 2
+          done
+          echo "::error::MariaDB did not start"
+          docker logs db
+          exit 1
+
+      - name: Get the app and install it on a new site
+        run: |
+          docker run --rm --network bench \
+            -v "$PWD:/tmp/dockethand:ro" \
+            -e ADMIN_PASSWORD -e DB_ROOT_PASSWORD \
+            frappe/erpnext:v16.63.0 bash /tmp/dockethand/.github/scripts/get-app.sh
+
+      - name: Tear down
+        if: always()
+        run: docker rm -f db redis
