@@ -1,11 +1,12 @@
 """The Dockethand usage workspace: number cards and charts for System Managers, on every site.
 
-Created when the app is installed and kept present on every migrate (`after_install`,
-`after_migrate`), so a site needs no demo seed to have it. The rule is: put back what is missing,
-apply the known renames, and leave alone anything that is there. A missing card, chart or workspace
-is created from the definitions below; one that exists is never rewritten, so an administrator who
-rearranged the workspace, recoloured a card or gave a chart another role keeps that through a
-migrate. A card is found by the method it calls, so a renamed card is still found.
+Created when the app is installed (`after_install`), so a site needs no demo seed to have it. The
+cards and charts are made only together with the workspace: at install, or on a migrate that finds
+no workspace called "Dockethand usage" (`after_migrate`), so deleting the workspace and migrating
+rebuilds it complete. While the workspace exists, a migrate applies the known card renames and does
+nothing else: a card or chart an administrator took off the workspace, deleted, recoloured or gave
+another role stays that way. When the workspace is rebuilt, a card already calling one of these
+methods, or a chart of the same name, is used as it is rather than made again.
 
 The cards and charts call `dockethand.usage`, which answers System Managers only. Each card's record
 type is Dockethand Chat Message, which only a System Manager may read, so Desk does not offer the
@@ -19,11 +20,11 @@ from collections import Counter
 
 import frappe
 
+from dockethand.access import ADMIN_ROLE
 from dockethand.usage_figures import relabel_content
 
 WORKSPACE = "Dockethand usage"
 MODULE = "Dockethand"
-ADMIN_ROLE = "System Manager"
 # Read by System Managers only, so a card on it is offered to nobody else.
 CARD_DOCTYPE = "Dockethand Chat Message"
 SETTINGS = "Dockethand Settings"
@@ -31,8 +32,9 @@ CHART_SOURCE = "Dockethand usage"
 METHODS = "dockethand.usage"
 COST_CARD_METHOD = f"{METHODS}.estimated_cost"
 
-# Number card colours: Espresso's ink tokens, which follow the theme and read at 7:1 or more on the
-# card in light and dark. The demo's home workspace uses the same four (dockethand/demo/steps/site.py).
+# Number card colours: Espresso's ink tokens, which follow the theme. Step 9 reads at 7:1 or more on
+# the card in light and dark; the CSS colour names the widget would otherwise get ("Yellow" is
+# #ffff00) are unreadable on white. The demo's home workspace uses them too.
 INK = {
 	"blue": "var(--ink-blue-9)",
 	"amber": "var(--ink-amber-9)",
@@ -121,6 +123,9 @@ NOTE = (
 	"model's answers only. Costs are estimates from the prices in Dockethand settings; the provider's "
 	"invoice is the record of what was charged."
 )
+
+SAVEPOINT = "dockethand_usage_workspace"
+FAILED_TITLE = "Dockethand usage workspace setup failed"
 
 # A card as the workspace shows it: (Number Card name, label).
 Card = tuple[str, str]
@@ -275,9 +280,9 @@ def ensure_chart(made: Counter, name: str, kind: str, empty: str, options: dict)
 
 
 def ensure_usage_workspace() -> Counter:
-	"""Create what is missing of the usage workspace, its cards and its charts, and apply the known
-	card renames. Anything that exists is left as it is. Returns what was done, which is also
-	printed, so an install or a migrate says when it made something."""
+	"""Apply the known card renames, and create the usage workspace with its cards and charts when
+	there is no workspace. Returns what was done, which is also printed, so an install or a migrate
+	says when it made something."""
 	# Imported here so the names above load without the settings and figures code: the demo's
 	# sidebar step, which Desk's boot imports, takes the workspace's name from this module.
 	from dockethand.settings import prices
@@ -285,21 +290,41 @@ def ensure_usage_workspace() -> Counter:
 
 	made: Counter = Counter()
 	rename_cards(made)
-	cost_label = cost_card_label(prices().currency)
-	groups = [
-		(
-			heading,
-			[
-				ensure_card(made, card_label(label, method, cost_label), method, colour)
-				for label, method, colour in cards
-			],
-		)
-		for heading, cards in CARD_GROUPS
-	]
-	charts = [ensure_chart(made, *chart) for chart in CHARTS]
 	if not frappe.db.exists("Workspace", WORKSPACE):
+		cost_label = cost_card_label(prices().currency)
+		groups = [
+			(
+				heading,
+				[
+					ensure_card(made, card_label(label, method, cost_label), method, colour)
+					for label, method, colour in cards
+				],
+			)
+			for heading, cards in CARD_GROUPS
+		]
+		charts = [ensure_chart(made, *chart) for chart in CHARTS]
 		_insert("Workspace", workspace_values(groups, charts))
 		made["created", "Workspace"] += 1
 	for (verb, doctype), count in sorted(made.items()):
 		print(f"Usage workspace: {verb} {count} {doctype}")
 	return made
+
+
+def ensure_usage_workspace_on_migrate() -> None:
+	"""`ensure_usage_workspace` for `after_migrate`, which must not fail a site's migrate.
+
+	Frappe runs the after-migrate hooks without catching their errors, inside the one transaction
+	that also holds the fixtures, dashboards and settings the migrate has just synced, and commits
+	it after the last hook (`frappe/migrate.py`, `post_schema_updates`). So the work here goes in a
+	savepoint: on failure only this work is undone, the error is logged and the migrate carries on.
+	Install calls `ensure_usage_workspace` directly and fails loudly instead.
+	"""
+	frappe.db.savepoint(SAVEPOINT)
+	try:
+		ensure_usage_workspace()
+	except Exception:
+		frappe.db.rollback(save_point=SAVEPOINT)
+		frappe.log_error(title=FAILED_TITLE)
+		print(f'Dockethand could not set up its usage workspace; see the Error Log titled "{FAILED_TITLE}".')
+		return
+	frappe.db.release_savepoint(SAVEPOINT)

@@ -17,6 +17,7 @@ from dockethand import hooks
 
 ROOT = Path(__file__).resolve().parent.parent / "dockethand"
 ENSURE = "dockethand.usage_workspace.ensure_usage_workspace"
+ON_MIGRATE = "dockethand.usage_workspace.ensure_usage_workspace_on_migrate"
 
 
 class FakeSite:
@@ -26,6 +27,11 @@ class FakeSite:
 		self.records: dict[str, dict[str, dict[str, Any]]] = {}
 		self.writes: list[tuple[str, ...]] = []
 		self.currency = "USD"
+		# What the transaction did, and the records as they stood at each savepoint.
+		self.transaction: list[tuple[str, ...]] = []
+		self.savepoints: dict[str, dict] = {}
+		self.errors: list[str] = []
+		self.fail_on: str | None = None
 
 	def table(self, doctype: str) -> dict[str, dict[str, Any]]:
 		return self.records.setdefault(doctype, {})
@@ -76,6 +82,8 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[types.ModuleType, Fa
 
 		def insert(self, ignore_permissions: bool = False) -> None:
 			doctype = self.values["doctype"]
+			if doctype == state.fail_on:
+				raise RuntimeError(f"cannot insert {doctype}")
 			name = self.values.get("chart_name") or self.values["label"]
 			# Number Card names itself after its label, with a number when the name is taken.
 			if name in state.table(doctype):
@@ -84,9 +92,27 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[types.ModuleType, Fa
 			state.table(doctype)[name] = copy.deepcopy(self.values)
 			state.writes.append(("insert", doctype, name))
 
+	def savepoint(name: str) -> None:
+		state.savepoints[name] = copy.deepcopy(state.records)
+		state.transaction.append(("savepoint", name))
+
+	def rollback(save_point: str) -> None:
+		state.records = state.savepoints.pop(save_point)
+		state.transaction.append(("rollback", save_point))
+
+	def release_savepoint(name: str) -> None:
+		state.savepoints.pop(name)
+		state.transaction.append(("release", name))
+
 	fake.db = types.SimpleNamespace(
-		get_value=get_value, set_value=set_value, exists=lambda doctype, name: state.find(doctype, name)
+		get_value=get_value,
+		set_value=set_value,
+		exists=lambda doctype, name: state.find(doctype, name),
+		savepoint=savepoint,
+		rollback=rollback,
+		release_savepoint=release_savepoint,
 	)
+	fake.log_error = lambda title: state.errors.append(title)
 	fake.get_all = get_all
 	fake.rename_doc = rename_doc
 	fake.get_doc = Doc
@@ -176,26 +202,36 @@ def test_nothing_changes_when_everything_is_present(
 	assert capsys.readouterr().out == ""
 
 
-def test_a_missing_card_is_restored_and_the_workspace_left_as_it_is(
+def test_a_missing_card_or_chart_is_left_missing_while_the_workspace_exists(
 	site: tuple[types.ModuleType, FakeSite],
 ) -> None:
 	module, state = site
 	_installed(module, state)
-	workspace = copy.deepcopy(state.table("Workspace")["Dockethand usage"])
 	del state.table("Number Card")["Tool calls over MCP"]
-	assert module.ensure_usage_workspace() == {("created", "Number Card"): 1}
-	assert _inserted(state, "Number Card") == ["Tool calls over MCP"]
-	assert state.table("Number Card")["Tool calls over MCP"]["method"] == "dockethand.usage.mcp_tool_calls"
-	assert state.table("Workspace")["Dockethand usage"] == workspace
+	del state.table("Dashboard Chart")["Dockethand tokens per day"]
+	before = copy.deepcopy(state.records)
+	assert module.ensure_usage_workspace() == {}
+	assert state.writes == []
+	assert state.records == before
 
 
-def test_missing_charts_and_a_missing_workspace_are_restored(site: tuple[types.ModuleType, FakeSite]) -> None:
+def test_a_deleted_workspace_is_rebuilt_complete_reusing_the_cards_and_charts_left(
+	site: tuple[types.ModuleType, FakeSite],
+) -> None:
 	module, state = site
 	_installed(module, state)
-	del state.table("Dashboard Chart")["Dockethand tokens per day"]
+	built = copy.deepcopy(state.table("Workspace")["Dockethand usage"])
 	del state.table("Workspace")["Dockethand usage"]
-	assert module.ensure_usage_workspace() == {("created", "Dashboard Chart"): 1, ("created", "Workspace"): 1}
-	assert _inserted(state, "Number Card") == []
+	del state.table("Number Card")["Tool calls over MCP"]
+	del state.table("Dashboard Chart")["Dockethand tokens per day"]
+	assert module.ensure_usage_workspace() == {
+		("created", "Number Card"): 1,
+		("created", "Dashboard Chart"): 1,
+		("created", "Workspace"): 1,
+	}
+	assert _inserted(state, "Number Card") == ["Tool calls over MCP"]
+	assert _inserted(state, "Dashboard Chart") == ["Dockethand tokens per day"]
+	assert state.table("Workspace")["Dockethand usage"] == built
 
 
 def test_an_edited_workspace_card_and_chart_are_left_alone(site: tuple[types.ModuleType, FakeSite]) -> None:
@@ -268,15 +304,52 @@ def test_someone_elses_card_under_the_old_label_is_not_renamed(
 ) -> None:
 	module, state = site
 	_old_people_card(module, state, "custom_app.cards.people")
-	assert module.ensure_usage_workspace() == {("created", "Number Card"): 1}
+	assert module.ensure_usage_workspace() == {}
 	assert state.table("Number Card")["People using Dockethand"]["method"] == "custom_app.cards.people"
-	assert _inserted(state, "Number Card") == ["Dockethand users"]
+	assert state.writes == []
 
 
-def test_install_and_migrate_run_it_after_the_settings_defaults() -> None:
-	for hook in (hooks.after_install, hooks.after_migrate):
-		assert ENSURE in hook
-		assert hook.index("dockethand.settings.ensure_defaults") < hook.index(ENSURE)
+def test_install_runs_it_strictly_and_migrate_through_the_guard_after_the_settings_defaults() -> None:
+	for hook, name in ((hooks.after_install, ENSURE), (hooks.after_migrate, ON_MIGRATE)):
+		assert name in hook
+		assert hook.index("dockethand.settings.ensure_defaults") < hook.index(name)
+	assert ON_MIGRATE not in hooks.after_install
+	assert ENSURE not in hooks.after_migrate
+
+
+def test_a_failure_at_install_fails_the_install(site: tuple[types.ModuleType, FakeSite]) -> None:
+	module, state = site
+	state.fail_on = "Workspace"
+	with pytest.raises(RuntimeError, match="cannot insert Workspace"):
+		module.ensure_usage_workspace()
+	assert state.errors == []
+
+
+def test_a_failure_on_migrate_is_logged_undone_and_does_not_stop_the_migrate(
+	site: tuple[types.ModuleType, FakeSite], capsys: pytest.CaptureFixture[str]
+) -> None:
+	module, state = site
+	# Something the migrate synced before this hook, in the same transaction, which must stay.
+	state.table("Custom Field")["synced"] = {"module": "Dockethand"}
+	before = copy.deepcopy(state.records)
+	state.fail_on = "Workspace"
+	module.ensure_usage_workspace_on_migrate()
+	# The cards and charts made before the failure are undone, and only they.
+	assert state.records == before
+	assert state.transaction == [("savepoint", module.SAVEPOINT), ("rollback", module.SAVEPOINT)]
+	assert state.errors == [module.FAILED_TITLE]
+	out = capsys.readouterr().out
+	assert out.strip().splitlines()[-1] == (
+		f'Dockethand could not set up its usage workspace; see the Error Log titled "{module.FAILED_TITLE}".'
+	)
+
+
+def test_a_migrate_that_succeeds_keeps_its_work(site: tuple[types.ModuleType, FakeSite]) -> None:
+	module, state = site
+	module.ensure_usage_workspace_on_migrate()
+	assert "Dockethand usage" in state.table("Workspace")
+	assert state.transaction == [("savepoint", module.SAVEPOINT), ("release", module.SAVEPOINT)]
+	assert state.errors == []
 
 
 def test_the_app_builds_it_without_the_demo_and_the_seed_no_longer_does() -> None:
@@ -315,7 +388,7 @@ def test_the_definitions_match_the_methods_and_charts_that_answer_them(
 	assert module.CHART_SOURCE == usage["SOURCE"]
 	charts = [usage[name] for name in ("QUESTIONS_CHART", "TOOLS_CHART", "TOKENS_CHART", "TOP_TOOLS_CHART")]
 	assert [chart[0] for chart in module.CHARTS] == charts
-	assert module.ADMIN_ROLE == _assigned(ROOT / "access.py")["ADMIN_ROLE"]
+	assert module.ADMIN_ROLE == _assigned(ROOT / "access.py")["ADMIN_ROLE"] == "System Manager"
 	assert module.MODULE == (ROOT / "modules.txt").read_text(encoding="utf-8").strip()
 	colours = {colour for _heading, cards in module.CARD_GROUPS for _label, _method, colour in cards}
 	assert colours <= set(module.INK)
