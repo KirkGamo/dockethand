@@ -93,8 +93,14 @@ def fingerprint() -> list[str]:
 		"workspace": _rows("Workspace", {"name": WORKSPACE}, ["name", "modified", "content"]),
 		"number_cards": _rows("Number Card", {"module": MODULE}, ["name", "modified"]),
 		"charts": _rows("Dashboard Chart", {"module": MODULE}, ["name", "modified"]),
-		"custom_fields": _rows("Custom Field", {"name": ["in", CUSTOM_FIELDS]}, ["name", "modified"]),
-		"role": _rows("Role", {"name": ROLE}, ["name", "modified", "desk_access", "disabled"]),
+		# Frappe imports every fixture file again on each migrate, which moves their modified time
+		# whatever they hold, so the fixtures are compared by what they hold.
+		"custom_fields": _rows(
+			"Custom Field",
+			{"name": ["in", CUSTOM_FIELDS]},
+			["name", "dt", "fieldname", "label", "fieldtype", "unique", "insert_after", "module"],
+		),
+		"role": _rows("Role", {"name": ROLE}, ["name", "desk_access", "disabled", "is_custom"]),
 		"role_holders": _holders(),
 		"enable_mcp": frappe.db.get_single_value("System Settings", "enable_mcp"),
 		"marker": frappe.db.get_default(MARKER),
@@ -184,7 +190,7 @@ def leftovers() -> list[str]:
 		print(f"  {name}: {value or 'none'}")
 	print("Left after uninstall on purpose, or Frappe's own records:")
 	for name, value in kept.items():
-		print(f"  {name}: {value if value not in (None, [], 0) else 'none'}")
+		print(f"  {name}: {'none' if value in (None, []) else value}")
 	return [f"still there after uninstall: {name} ({value})" for name, value in must_go.items() if value]
 
 
