@@ -34,5 +34,6 @@ grep -q '^dockethand[[:space:]]' <<<"$apps"
 jq -e 'keys | any(startswith("dockethand"))' sites/assets/assets.json >/dev/null \
 	|| { echo "bench get-app built no Dockethand assets" >&2; exit 1; }
 workspace=$(bench --site "$site" execute frappe.db.exists --args '["Workspace", "Dockethand usage"]')
-grep -q '"Dockethand usage"' <<<"$workspace" ||{ echo "No Dockethand usage workspace: $workspace" >&2; exit 1; }
+# bench execute prints the name it found, or nothing when there is none.
+grep -qx 'Dockethand usage' <<<"$workspace" || { echo "No Dockethand usage workspace: $workspace" >&2; exit 1; }
 echo "Dockethand is installed on $site with bench get-app"
