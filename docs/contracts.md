@@ -611,7 +611,7 @@ The signed-in user's own conversations for the full page's list, most recently a
 
 ### 5.4 `missing_pieces`
 
-What still stops anyone asking Dockethand a question, for the checklist at the top of the Dockethand Settings form. It lives apart from the panel's methods, at `/api/method/dockethand.readiness.missing_pieces` (GET, no arguments), and only Administrator and System Managers may call it: anyone else, a Dockethand User included, gets a permission error, never an empty list. It returns Frappe's plain `message`, a list that is empty once a question can be answered:
+What is still needed before people can use Dockethand, for the checklist at the top of the Dockethand Settings form (headed "Before people can use Dockethand:"). It lives apart from the panel's methods, at `/api/method/dockethand.readiness.missing_pieces` (GET, no arguments), and only Administrator and System Managers may call it: anyone else, a Dockethand User included, gets a permission error, never an empty list. It returns Frappe's plain `message`, a list that is empty once nothing is missing:
 
 ```json
 [
@@ -623,7 +623,7 @@ What still stops anyone asking Dockethand a question, for the checklist at the t
 ]
 ```
 
-`fix` names the settings field to scroll to (`field`) or the record type whose list to open (`doctype`), with the link's text. The pieces, in this order:
+`fix` names the settings field to scroll to (`field`) or the record type whose list to open (`doctype`), with the link's text. The form draws the last answer again at once on each refresh (Desk clears the message first) and replaces it when the new answer arrives; a failed call shows no checklist rather than a possibly stale one. The pieces, in this order:
 
 | Code               | Missing when                                                                                                                                   | Fix                      |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
@@ -631,10 +631,10 @@ What still stops anyone asking Dockethand a question, for the checklist at the t
 | `no_model`         | No model resolves for the provider: only `openai_compatible` has no default                                                                    | field `model`            |
 | `no_base_url`      | The provider is `openai_compatible` and Base URL is empty                                                                                      | field `base_url`         |
 | `no_key`           | The provider is `gemini` or `anthropic`, and neither API key nor that provider's environment variable, as the web process sees it, holds a key | field `api_key`          |
-| `nothing_readable` | No record type other than Comment is on the allowlist                                                                                          | field `allowed_doctypes` |
+| `nothing_readable` | No record type other than Comment and no report is on the allowlists (`run_report` checks only the report allowlist)                           | field `allowed_doctypes` |
 | `no_users`         | No enabled System User other than Administrator holds the Dockethand User role                                                                 | list `User`              |
 
-`no_model`, `no_base_url` and `no_key` are the `not_configured` rejection of `send_message`, split by cause; none applies to `scripted`, or while replay mode is on, since both answer without a model. A key is reported only as present or absent; its value is never returned or logged.
+`no_users` does not stop Administrator, who holds every role and always has the panel. `no_model`, `no_base_url` and `no_key` are the `not_configured` rejection of `send_message`, split by cause; none applies to `scripted`, or while replay mode is on, since both answer without a model. A key is reported only as present or absent; its value is never returned or logged.
 
 ## 6. Doctypes
 
