@@ -609,6 +609,33 @@ The signed-in user's own conversations for the full page's list, most recently a
 - `pending_actions` counts the caller's proposals in the session that are `pending` and not yet expired: the list marks the conversation "Waiting for sign-off". It is 0 for a `session_closed` session, whose proposals can no longer be signed off.
 - A session id that is not the caller's is never listed. Opening one by its URL on the full page calls `get_session`, which answers `not_found` (5.1).
 
+### 5.4 `missing_pieces`
+
+What still stops anyone asking Dockethand a question, for the checklist at the top of the Dockethand Settings form. It lives apart from the panel's methods, at `/api/method/dockethand.readiness.missing_pieces` (GET, no arguments), and only Administrator and System Managers may call it: anyone else, a Dockethand User included, gets a permission error, never an empty list. It returns Frappe's plain `message`, a list that is empty once a question can be answered:
+
+```json
+[
+	{
+		"code": "no_key",
+		"message": "No API key is set for Gemini. Enter one in API key below, or set the GEMINI_API_KEY environment variable for the server's web and background worker processes.",
+		"fix": { "label": "Go to API key", "field": "api_key" }
+	}
+]
+```
+
+`fix` names the settings field to scroll to (`field`) or the record type whose list to open (`doctype`), with the link's text. The pieces, in this order:
+
+| Code               | Missing when                                                                                                                                   | Fix                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `disabled`         | Enabled is off (`send_message` answers `disabled`)                                                                                             | field `enabled`          |
+| `no_model`         | No model resolves for the provider: only `openai_compatible` has no default                                                                    | field `model`            |
+| `no_base_url`      | The provider is `openai_compatible` and Base URL is empty                                                                                      | field `base_url`         |
+| `no_key`           | The provider is `gemini` or `anthropic`, and neither API key nor that provider's environment variable, as the web process sees it, holds a key | field `api_key`          |
+| `nothing_readable` | No record type other than Comment is on the allowlist                                                                                          | field `allowed_doctypes` |
+| `no_users`         | No enabled System User other than Administrator holds the Dockethand User role                                                                 | list `User`              |
+
+`no_model`, `no_base_url` and `no_key` are the `not_configured` rejection of `send_message`, split by cause; none applies to `scripted`, or while replay mode is on, since both answer without a model. A key is reported only as present or absent; its value is never returned or logged.
+
 ## 6. Doctypes
 
 All in module **Dockethand**.
