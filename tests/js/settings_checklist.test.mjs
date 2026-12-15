@@ -36,23 +36,37 @@ function load(answers) {
 	return { events: handlers["Dockethand Settings"], calls };
 }
 
+// Like Frappe 16's form: `set_intro` returns nothing and keeps the block in `$intro_message`
+// (form.js), and Desk clears the message before each refresh (`render_form`).
 function fake_form() {
-	const intros = [];
-	const listeners = [];
-	const scrolled = [];
-	return {
-		intros,
-		listeners,
-		scrolled,
+	const frm = {
+		doctype: "Dockethand Settings",
+		intros: [],
+		listeners: [],
+		scrolled: [],
+		$intro_message: null,
 		set_intro(html, color) {
-			intros.push({ html, color });
-			if (!html) return undefined;
-			return { on: (event, selector, fn) => listeners.push({ event, selector, fn }) };
+			frm.intros.push({ html, color });
+			frm.$intro_message = html
+				? { on: (event, selector, fn) => frm.listeners.push({ event, selector, fn }) }
+				: null;
 		},
 		scroll_to_field(fieldname) {
-			scrolled.push(fieldname);
+			frm.scrolled.push(fieldname);
+		},
+		shown() {
+			const last = frm.intros[frm.intros.length - 1];
+			return last ? last.html : undefined;
 		},
 	};
+	return frm;
+}
+
+function deferred() {
+	let resolve;
+	let reject;
+	const promise = new Promise((yes, no) => ((resolve = yes), (reject = no)));
+	return { promise, resolve, reject };
 }
 
 const PIECES = [
@@ -63,7 +77,7 @@ const PIECES = [
 	},
 	{
 		code: "no_users",
-		message: "No one can use Dockethand yet.",
+		message: "Only Administrator can use Dockethand so far.",
 		fix: { label: "Open the user list", doctype: "User" },
 	},
 ];
@@ -76,26 +90,34 @@ test("missing pieces are listed in the form's yellow intro, each with where to f
 	assert.equal(calls[0].method, "dockethand.readiness.missing_pieces");
 	const [{ html, color }] = frm.intros;
 	assert.equal(color, "yellow");
-	assert.match(html, /<p class="mb-1">Dockethand can&#39;t answer questions yet:<\/p>/);
+	assert.match(html, /<p class="mb-1">Before people can use Dockethand:<\/p>/);
 	assert.match(html, /No API key is set for Gemini\. Enter one in API key below\./);
-	assert.match(html, /<a href="#" data-field="api_key">Go to API key<\/a>/);
+	assert.match(
+		html,
+		/<a href="\/desk\/dockethand-settings" data-field="api_key">Go to API key<\/a>/
+	);
 	assert.match(html, /<a href="\/desk\/user">Open the user list<\/a>/);
+	assert.doesNotMatch(html, /href="#"/);
 	assert.equal((html.match(/<li>/g) || []).length, 2);
 });
 
-test("a field link scrolls to its field", async () => {
+test("a field link scrolls to its field and is kept from Desk's router", async () => {
 	const { events } = load([Promise.resolve({ message: PIECES })]);
 	const frm = fake_form();
 	events.refresh(frm);
 	await settle();
 	const [listener] = frm.listeners;
+	assert.equal(listener.event, "click");
 	assert.equal(listener.selector, "a[data-field]");
 	let prevented = false;
+	let stopped = false;
 	listener.fn({
 		preventDefault: () => (prevented = true),
+		stopPropagation: () => (stopped = true),
 		currentTarget: { dataset: { field: "api_key" } },
 	});
 	assert.equal(prevented, true);
+	assert.equal(stopped, true);
 	assert.deepEqual(frm.scrolled, ["api_key"]);
 });
 
@@ -123,14 +145,61 @@ test("text from the server is escaped", async () => {
 });
 
 test("only the latest refresh's answer is shown", async () => {
-	let finish_first;
-	const first = new Promise((resolve) => (finish_first = resolve));
-	const { events } = load([first, Promise.resolve({ message: [] })]);
+	const first = deferred();
+	const { events } = load([first.promise, Promise.resolve({ message: [] })]);
 	const frm = fake_form();
 	events.refresh(frm);
 	events.refresh(frm);
 	await settle();
-	finish_first({ message: PIECES });
+	first.resolve({ message: PIECES });
 	await settle();
 	assert.deepEqual(frm.intros, [{ html: "", color: undefined }]);
+});
+
+test("a refresh draws the last answer at once, then the new one when it arrives", async () => {
+	const second = deferred();
+	const { events } = load([Promise.resolve({ message: PIECES }), second.promise]);
+	const frm = fake_form();
+	events.refresh(frm);
+	await settle();
+	const drawn = frm.shown();
+	// Desk clears the message before refresh; the checklist is back before the call answers.
+	frm.$intro_message = null;
+	events.refresh(frm);
+	assert.equal(frm.shown(), drawn);
+	assert.ok(frm.$intro_message);
+	second.resolve({ message: PIECES.slice(1) });
+	await settle();
+	assert.doesNotMatch(frm.shown(), /Go to API key/);
+	assert.match(frm.shown(), /Open the user list/);
+});
+
+test("an empty answer removes the block drawn from the last answer", async () => {
+	const second = deferred();
+	const { events } = load([Promise.resolve({ message: PIECES }), second.promise]);
+	const frm = fake_form();
+	events.refresh(frm);
+	await settle();
+	events.refresh(frm);
+	second.resolve({ message: [] });
+	await settle();
+	assert.equal(frm.shown(), "");
+	assert.equal(frm.$intro_message, null);
+});
+
+test("a failed call shows no checklist, not a stale one, and the next refresh draws nothing first", async () => {
+	const second = deferred();
+	const third = deferred();
+	const { events } = load([Promise.resolve({ message: PIECES }), second.promise, third.promise]);
+	const frm = fake_form();
+	events.refresh(frm);
+	await settle();
+	events.refresh(frm);
+	second.reject(new Error("offline"));
+	await settle();
+	assert.equal(frm.shown(), "");
+	assert.equal(frm.$intro_message, null);
+	const drawn = frm.intros.length;
+	events.refresh(frm);
+	assert.equal(frm.intros.length, drawn);
 });
