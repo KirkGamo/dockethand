@@ -9,8 +9,18 @@
 set -uo pipefail
 
 site=$1
-ran_at_least=$2
+ran_at_least=${2:-}
 total_at_least=${3:-}
+# A floor that arrives empty or not a number, such as from a misspelt variable, would make the
+# comparisons below error, and an erroring test reads as false, so the check would pass unseen.
+if ! [[ $ran_at_least =~ ^[0-9]+$ ]]; then
+	echo "::error::RAN_AT_LEAST must be a number, not '$ran_at_least'"
+	exit 1
+fi
+if [ $# -ge 3 ] && ! [[ $total_at_least =~ ^[0-9]+$ ]]; then
+	echo "::error::TOTAL_AT_LEAST must be a number when it is passed, not '$total_at_least'"
+	exit 1
+fi
 out=$(mktemp)
 
 docker compose -f docker/compose.yaml exec -T backend \
