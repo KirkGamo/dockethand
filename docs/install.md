@@ -155,15 +155,15 @@ Under supervisor or systemd every worker names its queues, so declare the queue 
 
 A good answer streams into the panel within a few seconds to half a minute, quotes figures from your own records, and has a trace you can open that names the record type, the filters and the row count, with a link to the same list in Desk.
 
-Then run Dockethand's own checks:
+Optionally, to confirm Dockethand's permission boundaries on your own site, run its security check. It makes no model call and costs nothing:
 
 ```bash
 bench --site <site> execute dockethand.checks.security.run
 ```
 
-<!-- Depends on issue #76; confirm the wording before merge. -->
-
-It checks Dockethand's permissions, endpoints and write path, prints one line per check, and rolls everything back, so the site is left as it was. On a site without the demo data it runs the checks that need only the app, prints how many passed and how many were skipped because they need the demo data, and exits 0 when none failed.
+- **What it does to the site.** It creates five users inside a transaction that it rolls back, so nothing is committed. Creating them runs the site's own User hooks at once, such as a Server Script or another app's `doc_events`, which could send mail or call other systems; webhooks, notifications and realtime updates wait for a commit and never fire. Run it on a copy of the site first. It prints this notice itself before it starts.
+- **A good result** is exit code 0 and a last line like `89 of 89 checks passed, 54 skipped (they need the demo data)`. The skipped checks need the demo company's records, the whole prepare-and-sign-off path among them, so on your site they are not checked. More are skipped, each with its reason, if you have taken a record type such as Item off Dockethand's allowlist or the site lacks a role.
+- **A bad result** has lines starting `FAIL`, a last line where the two numbers differ, and exit code 1. Two failures are not security problems in Dockethand: "setting up the checks" means the site's own rules for new users refused one of the stand-in users, and "Frappe's built-in MCP server is off" means someone switched Frappe's own MCP server back on ([section 2](#2-get-and-install-the-app) explains what that exposes).
 
 System Managers can see the **Dockethand usage** workspace: search for "Dockethand usage", or find it in the Dockethand sidebar. It shows questions, people, answer times, tool calls, refusals, proposals, tokens and the estimated cost for today and the 29 days before it. No one else is offered it. If you delete it, the next `bench --site <site> migrate` creates it again.
 
