@@ -72,7 +72,7 @@ The app is now called Dockethand. It was Foreman through 0.2.1, and the reposito
 
 ## [0.2.1] - 2026-12-10
 
-### Fixed
+### Security
 
 - Frappe's own MCP server is switched off when Foreman is installed (#64). Frappe 16 ships a generic MCP server that is on by default and offers create, update, delete and call-method tools outside Foreman's allowlists, sign-off and log. Until now only the demo seed turned it off. Foreman now does it once at install and leaves the setting alone afterwards; a forced reinstall runs the step again. A site that had Foreman before this release should switch off System Settings, "Enable MCP", by hand.
 
@@ -124,6 +124,7 @@ First tagged version of Foreman for ERPNext: an assistant inside ERPNext Desk th
 - Confirmed writes with sign-off and draft documents (#32).
 - A scripted replay for the demo path, and hardening of that path (#38).
 - Interface contracts, architecture, D365 mapping, fit-gap and demo script (#7, #12, #36).
+- The Frappe app scaffold (#9), CI with lint, tests, title and secret checks (#6), and the Docker Compose stack (#11).
 
 ### Fixed
 

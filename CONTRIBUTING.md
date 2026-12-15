@@ -9,7 +9,7 @@ To report a security problem, do not open an issue. Follow [SECURITY.md](SECURIT
 You need Docker Desktop (or Docker Engine) with Compose v2.23 or later, about 8 GB of free disk and port 8080 free. The [quick start](README.md#quick-start) has the steps; in short:
 
 ```
-cp docker/.env.example docker/.env     # then set your model key in docker/.env
+cp docker/.env.example docker/.env     # then set GEMINI_API_KEY in docker/.env
 docker compose -f docker/compose.yaml up -d --build
 ```
 
@@ -29,7 +29,7 @@ Run these from the repository root before you push.
 | JS, Vue, SCSS, Markdown | `npx --yes prettier@3.10.2 --check <files>`                                |
 | Security                | `bench --site dockethand.localhost execute dockethand.checks.security.run` |
 
-Run `bench` inside the container: `docker compose -f docker/compose.yaml exec -T backend bench ...`. The unit tests leave a `.venv` and `uv.lock` behind; delete them. [pre-commit](https://pre-commit.com) is configured in `.pre-commit-config.yaml` and runs Ruff, Prettier and the file checks on commit.
+Run `bench` inside the container: `docker compose -f docker/compose.yaml exec -T backend bench ...`. The unit tests leave a `.venv` and `uv.lock` behind; delete them. [pre-commit](https://pre-commit.com) is configured in `.pre-commit-config.yaml`; run `pre-commit install` once and it runs Ruff, Prettier (on `dockethand/public` and `.github`) and the file checks on each commit.
 
 The security check must exit 0 and end with "143 of 143" or more checks passed. Run it for any change that touches tools, the API, the store or doctype permissions. A new check goes in `dockethand/checks/security.py`, marked as needing the demo data or not, and the two floors in `.github/workflows/site.yml` go up with it.
 
@@ -40,15 +40,15 @@ Unit tests live in `tests/` and run without Frappe. That is why `dockethand/agen
 ## Branches, commits and pull requests
 
 - Work on a branch named for the change: `feat/...`, `fix/...`, `docs/...`, `chore/...`, `test/...`, `ci/...` or `build/...`. Do not commit to `main`.
-- Use [Conventional Commits](https://www.conventionalcommits.org): `type(scope): subject`, imperative, lower case, no trailing period, at most 72 characters. The types are feat, fix, docs, style, refactor, perf, test, build, ci, chore and revert. A `commit-msg` hook checks this if you install the hooks (`pre-commit install --hook-type commit-msg`).
+- Use [Conventional Commits](https://www.conventionalcommits.org): `type(scope): subject`, imperative, lower case, no trailing period, at most 72 characters. The types are feat, fix, docs, style, refactor, perf, test, build, ci, chore and revert. CI checks the pull request title against these rules; nothing in the repository checks local commit messages.
 - Pull requests are squash-merged, so the pull request title becomes the commit on `main`. It must be a valid Conventional Commit, and CI checks it.
 - Fill in the [pull request template](.github/pull_request_template.md): what changed, why, how you tested it, and `Closes #n` for the issue. For a change to the panel, tick the UI checklist.
 - Keep a pull request to one change. Say so plainly in the body if something is untested.
 
 ## What CI runs
 
-- `ci.yml` runs Ruff, the unit tests (Python and node), a secret scan and the pull request title check. It makes no model calls.
-- `site.yml`, "Site checks", builds a fresh seeded site and runs the security check, the replay rehearsal of the demo prompts, the browser smoke test, a second site without demo data, and a `bench get-app` install in the stock ERPNext image. It takes about 8 minutes, needs no secrets and makes no model calls. It is skipped for documentation-only changes.
+- `ci.yml` runs Ruff, Prettier on the panel and fixtures, the unit tests (Python and node) and a secret scan; `pr-title.yml` checks the pull request title. Neither makes model calls.
+- `site.yml`, "Site checks", builds a fresh seeded site and runs the security check, the replay rehearsal of the demo prompts, the browser smoke test, a second site without demo data, and a `bench get-app` install in the stock ERPNext image. It takes about 8 minutes, needs no secrets and makes no model calls. It runs only when the app, the Docker stack, the live or smoke tests, or the workflow itself change.
 
 ## Rules that matter
 

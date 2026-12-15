@@ -8,7 +8,7 @@ Only the latest release line receives security fixes. At the time of writing tha
 
 Report it privately. Do not open a public issue or pull request, and do not post details in a discussion.
 
-Use GitHub's private vulnerability reporting: open the repository's Security tab, choose "Report a vulnerability" and fill in the form. Only the maintainer sees the report until a fix is out.
+Use GitHub's private vulnerability reporting: open the repository's Security tab, choose "Report a vulnerability" and fill in the form. Only the maintainer sees the report until a fix is out. If the Security tab has no "Report a vulnerability" button, open an issue titled "Security report" that says only that you have a report and asks for private reporting to be switched on. Do not include any details.
 
 Please include:
 
@@ -22,7 +22,7 @@ Do not include real customer data or live keys. Use the demo site where you can.
 
 ## What to expect
 
-This is a small project run by one maintainer, so these are intentions, not guarantees. I aim to acknowledge a report within a week, to say whether I can reproduce it within two weeks, and to release a fix and publish an advisory crediting you (if you want credit) once it is ready. If I cannot fix something promptly I will tell you why. Please give me reasonable time before you disclose it elsewhere.
+This is a small project with one maintainer. Reports are read and answered as time allows; there is no fixed response time. A confirmed problem is fixed in the latest release line and, where it helps users, published as an advisory, crediting you if you want credit. Please allow reasonable time for a fix before you disclose it elsewhere.
 
 ## The security boundary
 
