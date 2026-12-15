@@ -6,7 +6,9 @@
 `usage SITE` fails unless the site's turns include replayed ones and none answered by a model: the job
 has no model keys, so a model turn would mean replay was not used. `plain SITE` fails unless the app
 is installed, the usage workspace exists and the Settings form's list of missing pieces can be read.
-Prints what it found and exits 1 on any failure. Changes nothing.
+`installed SITE` fails unless the Dockethand User role exists, Dockethand Settings has its defaults (a
+provider and at least one record type to read) and Frappe's own MCP server is off. Prints what it
+found and exits 1 on any failure. Changes nothing.
 """
 
 import sys
@@ -46,13 +48,38 @@ def plain() -> list[str]:
 	return problems
 
 
+def installed() -> list[str]:
+	from dockethand.access import DOCKETHAND_USER_ROLE
+	from dockethand.install import FRAPPE_MCP_FIELD
+
+	problems = []
+	if frappe.db.exists("Role", DOCKETHAND_USER_ROLE):
+		print(f"Role {DOCKETHAND_USER_ROLE!r} exists")
+	else:
+		problems.append(f"no role {DOCKETHAND_USER_ROLE!r}")
+	settings = frappe.get_single("Dockethand Settings")
+	print(
+		f"Dockethand Settings: provider {settings.provider!r}, {len(settings.allowed_doctypes)} record types, "
+		f"{len(settings.allowed_reports)} reports"
+	)
+	if not settings.provider:
+		problems.append("Dockethand Settings names no provider")
+	if not settings.allowed_doctypes:
+		problems.append("Dockethand Settings allows no record types")
+	mcp = frappe.db.get_single_value("System Settings", FRAPPE_MCP_FIELD)
+	print(f"System Settings {FRAPPE_MCP_FIELD}: {mcp}")
+	if mcp:
+		problems.append("Frappe's own MCP server is on")
+	return problems
+
+
 def main() -> int:
 	command, site = sys.argv[1], sys.argv[2]
 	frappe.init(site=site, sites_path="sites")
 	frappe.connect()
 	frappe.set_user("Administrator")
 	try:
-		problems = {"usage": usage, "plain": plain}[command]()
+		problems = {"usage": usage, "plain": plain, "installed": installed}[command]()
 	finally:
 		frappe.db.rollback()
 		frappe.destroy()

@@ -15,6 +15,7 @@ on:
       - "pyproject.toml"
       - "package*.json"
       - "yarn.lock"
+      - ".dockerignore"
       - ".github/workflows/site.yml"
       - ".github/scripts/**"
   push:
@@ -27,10 +28,14 @@ permissions:
 
 concurrency:
   group: site-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull request runs are cancelled; every push to main runs to completion.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   COMPOSE: docker compose -f docker/compose.yaml
+  # The fewest checks the security check must run on the demo site, so a run that shrinks fails.
+  # It only ever goes up: raise it when checks are added.
+  DEMO_SITE_SECURITY_CHECKS: 143
 
 jobs:
   site:
@@ -47,7 +52,8 @@ jobs:
           persist-credentials: false
 
       # Throwaway passwords for this run only, masked before anything can print them. Model keys stay
-      # empty, so nothing in the job can call a model.
+      # empty, so nothing in the job can call a model. Only the containers get the demo users'
+      # password: the rehearsal runs in the backend, which has it, and the smoke test reads it there.
       - name: Make the env file
         run: |
           umask 077
@@ -67,7 +73,6 @@ jobs:
           for name in ADMIN_PASSWORD DB_ROOT_PASSWORD DEMO_USER_PASSWORD; do
             grep -Eq "^$name=[0-9a-f]{32}$" docker/.env || { echo "::error::$name was not set"; exit 1; }
           done
-          echo "DEMO_USER_PASSWORD=$demo" >> "$GITHUB_ENV"
 
       - name: Build the image
         run: $COMPOSE build backend
@@ -94,7 +99,7 @@ jobs:
           exit 1
 
       - name: Security check on the demo site
-        run: bash .github/scripts/security-check.sh dockethand.localhost --every-check
+        run: bash .github/scripts/security-check.sh dockethand.localhost --every-check "$DEMO_SITE_SECURITY_CHECKS"
 
       - name: Replay rehearsal of the ten demo prompts
         run: |
@@ -124,9 +129,11 @@ jobs:
         run: $COMPOSE run --rm extra-site add
 
       - name: The app is ready on the second site
-        run: $COMPOSE exec -T backend env/bin/python - plain plain.localhost < .github/scripts/site_facts.py
+        run: |
+          $COMPOSE exec -T backend env/bin/python - plain plain.localhost < .github/scripts/site_facts.py
+          $COMPOSE exec -T backend env/bin/python - installed plain.localhost < .github/scripts/site_facts.py
 
-      # Needs the security check that runs on any site (#76); on a site without the demo it runs the
+      # Needs the security check that runs on any site (#112, issue #76); on a site without the demo it runs the
       # checks that need only the app and skips the rest.
       - name: Security check on the second site
         run: bash .github/scripts/security-check.sh plain.localhost
@@ -144,13 +151,20 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Kept on every run, not only failed ones: they are small, and it shows the password filter works.
+      - name: Collect the logs
+        if: always()
+        run: bash .github/scripts/collect-logs.sh
+
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: site-checks
           path: |
             rehearsal.md
-            tests/smoke/smoke.log
+            tests/smoke/*.log
+            tests/smoke/*.png
+            ci-logs/
           if-no-files-found: ignore
 
       # The runner is thrown away after the job, so removing the volumes loses nothing.
