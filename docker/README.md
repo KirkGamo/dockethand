@@ -229,7 +229,7 @@ Bench commands take the site's name:
 docker compose -f docker/compose.yaml exec backend bench --site plain.localhost list-apps
 ```
 
-The site security check runs here too, before or after the setup wizard: `docker compose -f docker/compose.yaml exec backend bench --site plain.localhost execute dockethand.checks.security.run`. It acts as stand-in users it creates and rolls back, skips the checks that need the demo data, and ends with a line such as `89 of 89 checks passed, 54 skipped (they need the demo data)`.
+The site security check runs here too, before or after the setup wizard: `docker compose -f docker/compose.yaml exec backend bench --site plain.localhost execute dockethand.checks.security.run`. It acts as stand-in users it creates and rolls back, skips the checks that need the demo data, and ends with a line such as `89 of 89 checks passed, 54 skipped (they need the demo data)`. Creating those users runs the site's own User hooks (Server Scripts, other apps' `doc_events`) before the rollback, so on a site of your own run it on a copy first.
 
 Dockethand on the plain site uses the provider in its own Dockethand Settings (Gemini by default, with the same key and quota as the demo site). To ask questions without a model call, switch replay on for that site only (`bench --site plain.localhost dockethand-replay on`; it answers only the demo prompts) or set the provider to `scripted`.
 
