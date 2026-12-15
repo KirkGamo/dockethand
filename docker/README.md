@@ -155,11 +155,7 @@ Set `HEADED=1` to watch it, or `DOCKETHAND_URL` for a site at another address.
 
 ### Usage dashboard
 
-System Managers see Dockethand's usage for today and the 29 days before it on the **Dockethand usage** workspace, under Assistant records in the Tasman Ridge sidebar: questions, people, answer times, tool calls, refusals, proposals, tokens and the estimated model cost. The figures are worked out at most once a minute. Cost estimates need the prices per million tokens in Dockethand Settings, under Prices for cost estimates; they default to 0. The cost card names the price currency and shows six decimal places. A site seeded before the dashboard existed gets it from a seed run, which leaves the Tasman Ridge mark as the site's favicon:
-
-```powershell
-docker compose -f docker/compose.yaml exec -T backend bench --site dockethand.localhost dockethand-seed
-```
+System Managers see Dockethand's usage for today and the 29 days before it on the **Dockethand usage** workspace, under Assistant records in the Tasman Ridge sidebar: questions, people, answer times, tool calls, refusals, proposals, tokens and the estimated model cost. The figures are worked out at most once a minute. Cost estimates need the prices per million tokens in Dockethand Settings, under Prices for cost estimates; they default to 0. The cost card names the price currency and shows six decimal places. The app creates the workspace when it is installed, on any site, and `bench migrate` (which the stack runs on every start) puts back any card, chart or the workspace itself if it was deleted; it leaves alone whatever is there, so a rearranged workspace stays as it is. On a site without the demo, find it in the Dockethand sidebar or with Search.
 
 Turns from before `answered_by` was recorded get it from their conversation's provider and model when the site migrates (`dockethand/patches/set_turn_answered_by.py`, run by `bench migrate`, which the stack runs on every start); any left without one count as unknown, not as model usage.
 
