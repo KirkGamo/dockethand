@@ -210,9 +210,15 @@ def parse_date(text: str | None, today: date, what: str) -> date | None:
 	return value
 
 
+DEFAULT_FIELDS = ("default_warehouse", "default_supplier", "buying_cost_center", "selling_cost_center")
+
+
 def item_details(codes: list[str], company: str) -> dict[str, dict[str, Any]]:
 	"""Per item: name, description, unit, lead time, the company's defaults (warehouse, supplier,
-	cost centres), its first reorder rule and the reorder level kept for each warehouse."""
+	cost centres), its first reorder rule and the reorder level kept for each warehouse.
+
+	The item, its defaults and its reorder rules are three reads, so no limit on a joined read can drop
+	a reorder rule of an item with many of either; the child reads return every row of these items."""
 	rows = frappe.get_list(
 		"Item",
 		filters={"name": ["in", codes]},
@@ -225,46 +231,51 @@ def item_details(codes: list[str], company: str) -> dict[str, dict[str, Any]]:
 			"is_stock_item",
 			"is_purchase_item",
 			"is_sales_item",
-			"item_defaults.company as company",
-			"item_defaults.default_warehouse as default_warehouse",
-			"item_defaults.default_supplier as default_supplier",
-			"item_defaults.buying_cost_center as buying_cost_center",
-			"item_defaults.selling_cost_center as selling_cost_center",
-			"reorder_levels.warehouse as reorder_warehouse",
-			"reorder_levels.warehouse_reorder_level as reorder_level",
 		],
-		limit=len(codes) * 8,
+		limit=len(codes),
 	)
-	details: dict[str, dict[str, Any]] = {}
-	for row in rows:
-		entry = details.setdefault(
-			row["name"],
-			{
-				"name": row["name"],
-				"item_name": row["item_name"],
-				"description": row.get("description") or row["item_name"],
-				"stock_uom": row["stock_uom"],
-				"lead_time_days": int(row.get("lead_time_days") or 0),
-				"is_stock_item": bool(row.get("is_stock_item")),
-				"is_purchase_item": bool(row.get("is_purchase_item")),
-				"is_sales_item": bool(row.get("is_sales_item")),
-				"default_warehouse": None,
-				"default_supplier": None,
-				"buying_cost_center": None,
-				"selling_cost_center": None,
-				"reorder_warehouse": None,
-				"reorder_level": None,
-				"reorder_levels": {},
-			},
-		)
-		if row.get("company") == company:
-			for key in ("default_warehouse", "default_supplier", "buying_cost_center", "selling_cost_center"):
-				entry[key] = entry[key] or row.get(key)
-		if warehouse := row.get("reorder_warehouse"):
-			entry["reorder_levels"].setdefault(warehouse, row.get("reorder_level"))
-			if not entry["reorder_warehouse"]:
-				entry["reorder_warehouse"] = warehouse
-				entry["reorder_level"] = row.get("reorder_level")
+	details: dict[str, dict[str, Any]] = {
+		row["name"]: {
+			"name": row["name"],
+			"item_name": row["item_name"],
+			"description": row.get("description") or row["item_name"],
+			"stock_uom": row["stock_uom"],
+			"lead_time_days": int(row.get("lead_time_days") or 0),
+			"is_stock_item": bool(row.get("is_stock_item")),
+			"is_purchase_item": bool(row.get("is_purchase_item")),
+			"is_sales_item": bool(row.get("is_sales_item")),
+			**dict.fromkeys(DEFAULT_FIELDS),
+			"reorder_warehouse": None,
+			"reorder_levels": {},
+		}
+		for row in rows
+	}
+	if not details:
+		return details
+	names = list(details)
+	defaults = frappe.get_list(
+		"Item Default",
+		parent_doctype="Item",
+		filters={"parent": ["in", names], "company": company},
+		fields=["parent", *DEFAULT_FIELDS],
+		order_by="idx asc",
+	)
+	for row in defaults:
+		entry = details[row["parent"]]
+		for key in DEFAULT_FIELDS:
+			entry[key] = entry[key] or row.get(key)
+	rules = frappe.get_list(
+		"Item Reorder",
+		parent_doctype="Item",
+		filters={"parent": ["in", names]},
+		fields=["parent", "warehouse", "warehouse_reorder_level"],
+		order_by="idx asc",
+	)
+	for row in rules:
+		entry = details[row["parent"]]
+		if warehouse := row.get("warehouse"):
+			entry["reorder_levels"].setdefault(warehouse, row.get("warehouse_reorder_level"))
+			entry["reorder_warehouse"] = entry["reorder_warehouse"] or warehouse
 	return details
 
 
@@ -430,6 +441,16 @@ def usable_warehouse(name: str | None, company: str) -> bool:
 		and not rows[0].get("is_group")
 		and not rows[0].get("disabled")
 	)
+
+
+def item_warehouse(item: dict[str, Any], company: str) -> str | None:
+	"""The item's own warehouse for this company: its default (Item Default), else the one its reorder
+	level is kept for, each only when it may take the line. Item Reorder has no company, so on a site
+	with several companies its warehouse may be another company's; such a one is passed over."""
+	for name in dict.fromkeys([item.get("default_warehouse"), item.get("reorder_warehouse")]):
+		if usable_warehouse(name, company):
+			return name
+	return None
 
 
 def last_order_warehouse(code: str, supplier: str, company: str) -> tuple[str, str] | None:
@@ -727,7 +748,7 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 			if item["is_stock_item"] and named_place:
 				warehouse = named_place
 			else:
-				warehouse = item.get("default_warehouse") or item.get("reorder_warehouse")
+				warehouse = item_warehouse(item, company)
 				why = ITEM_DEFAULT if warehouse else None
 				if item["is_stock_item"] and not warehouse:
 					found = fallback_warehouse(code, supplier, company)
@@ -1015,7 +1036,7 @@ def build_material_request(tool_input: ProposeMaterialRequestInput, ctx: ToolCon
 					),
 				)
 			code = item["name"]
-			default = item.get("default_warehouse") or item.get("reorder_warehouse")
+			default = item_warehouse(item, company)
 			place = domain.choose_place(
 				target=target,
 				work_order=orders.get(code),
@@ -1033,6 +1054,14 @@ def build_material_request(tool_input: ProposeMaterialRequestInput, ctx: ToolCon
 					summary=_("Could not prepare a material request: no warehouse for {0}").format(code),
 				)
 			warehouse = place.warehouse
+			if warehouse == source:
+				raise ToolError(
+					f"{item_label(item)} would go to {warehouse}, the warehouse the transfer takes it from. Ask "
+					"the user which warehouse the stock goes to, then call again with that warehouse.",
+					summary=_("Could not prepare a material request: {0} is both source and target").format(
+						warehouse
+					),
+				)
 			places.append(warehouse)
 			placed.append((code, place))
 			quantity = line.quantity

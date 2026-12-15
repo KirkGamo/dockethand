@@ -508,6 +508,8 @@ def request_tool(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> typ
 	monkeypatch.setattr(module, "work_order_sources", lambda codes, company, project: module.reads["orders"])
 	monkeypatch.setattr(module, "bom_components", lambda codes: module.reads["components"])
 	monkeypatch.setattr(module, "purchase_packs", lambda codes: module.reads["packs"])
+	# Every warehouse here is an enabled warehouse of the request's company.
+	monkeypatch.setattr(module, "usable_warehouse", lambda name, company: name in (YARD, STORE, SITE))
 	monkeypatch.setattr(module, "reorder_check", lambda item, quantity, this, warehouse: (None, None))
 	return module
 

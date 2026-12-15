@@ -263,7 +263,6 @@ def item(code: str, **changes: Any) -> dict[str, Any]:
 		"buying_cost_center": None,
 		"selling_cost_center": None,
 		"reorder_warehouse": None,
-		"reorder_level": None,
 	}
 	return values | changes
 
@@ -662,6 +661,25 @@ def two_line_order(stub: types.ModuleType) -> None:
 			bolt_row(name="row2", item_code="FAS-M20-NUT", item_name="M20 nut", qty=2000, rate=0.45),
 		]
 	)
+
+
+def test_each_changed_quantity_is_checked_where_its_own_line_goes(stub: types.ModuleType) -> None:
+	stub.docs[ORDER] = order_doc(
+		items=[
+			bolt_row(),
+			bolt_row(
+				name="row2",
+				item_code="FAS-M20-NUT",
+				item_name="M20 nut",
+				qty=2000,
+				rate=0.45,
+				warehouse="Raw Steel Yard - TRS",
+			),
+		]
+	)
+	stub.items["FAS-M20-NUT"] = item("FAS-M20-NUT", item_name="M20 nut")
+	build(lines=[{"item": "FAS-M20-60", "quantity": 2500}, {"item": "FAS-M20-NUT", "quantity": 2500}])
+	assert stub.reorder_at == ["Consumables Store - TRS", "Raw Steel Yard - TRS"]
 
 
 def test_removing_a_line_keeps_the_others(stub: types.ModuleType) -> None:

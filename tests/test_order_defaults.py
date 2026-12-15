@@ -40,7 +40,6 @@ def item(code: str, warehouse: str | None = None, *, stock: bool = True) -> dict
 		"buying_cost_center": None,
 		"selling_cost_center": None,
 		"reorder_warehouse": None,
-		"reorder_level": None,
 	}
 
 
@@ -50,6 +49,7 @@ ITEMS = {
 	"OAK-BOARD-25": item("OAK-BOARD-25"),
 	"PLY-17": item("PLY-17"),
 	"FREIGHT": item("FREIGHT", stock=False),
+	"PINE-50": item("PINE-50", "Stores - OTH"),
 }
 
 
@@ -176,6 +176,12 @@ def test_no_default_warehouse_takes_the_one_on_the_suppliers_last_order(
 def test_then_the_companys_default_warehouse(order_tool: types.ModuleType) -> None:
 	draft = order_tool.build_purchase_order(order("OAK-BOARD-25"), ctx())
 	assert warehouses(draft) == {"OAK-BOARD-25": STORES}
+	assert delivered(draft) == [f"Delivered to {STORES}, the company's default warehouse."]
+
+
+def test_an_item_default_of_another_company_is_passed_over(order_tool: types.ModuleType) -> None:
+	draft = order_tool.build_purchase_order(order("PINE-50"), ctx())
+	assert warehouses(draft) == {"PINE-50": STORES}
 	assert delivered(draft) == [f"Delivered to {STORES}, the company's default warehouse."]
 
 

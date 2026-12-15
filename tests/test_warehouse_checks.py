@@ -133,7 +133,13 @@ def stock_item(code: str, warehouse: str | None) -> dict[str, Any]:
 	}
 
 
-ITEMS = {"FAS-M20-60": stock_item("FAS-M20-60", STORE), "OAK-BOARD-25": stock_item("OAK-BOARD-25", None)}
+ITEMS = {
+	"FAS-M20-60": stock_item("FAS-M20-60", STORE),
+	"OAK-BOARD-25": stock_item("OAK-BOARD-25", None),
+	# Item Reorder has no company: this one's reorder warehouse is another company's.
+	"PLY-17": {**stock_item("PLY-17", None), "reorder_warehouse": "Yard - OTH"},
+	"PINE-50": {**stock_item("PINE-50", "Stores - OTH"), "reorder_warehouse": YARD},
+}
 
 
 @pytest.fixture
@@ -221,6 +227,27 @@ def test_a_projects_site_store_still_comes_before_the_companys_default(
 	assert placed(draft) == {"OAK-BOARD-25": YARD}
 
 
+def test_an_item_warehouse_of_another_company_is_passed_over(request_tool: types.ModuleType) -> None:
+	draft = request_tool.build_material_request(request("PLY-17", "PINE-50"), ctx())
+	assert placed(draft) == {"PLY-17": STORES, "PINE-50": YARD}
+	assert draft.assumptions[-2:] == [
+		f"For {STORES}, the company's default warehouse: PLY-17.",
+		f"For {YARD}, the item's default warehouse: PINE-50.",
+	]
+
+
+@pytest.mark.parametrize("code", ["OAK-BOARD-25", "FAS-M20-60"])
+def test_a_transfer_never_goes_back_to_the_warehouse_it_comes_from(
+	request_tool: types.ModuleType, code: str
+) -> None:
+	source = ITEMS[code]["default_warehouse"] or STORES
+	with pytest.raises(ToolError, match="Ask the user which warehouse the stock goes to") as raised:
+		request_tool.build_material_request(request(code, purpose="transfer", from_warehouse=source), ctx())
+	assert raised.value.summary == (
+		f"Could not prepare a material request: {source} is both source and target"
+	)
+
+
 @pytest.mark.parametrize("default", [None, "All Warehouses - TRS", "Old Shed - TRS", "Stores - OTH"])
 def test_with_no_warehouse_a_request_can_use_the_model_is_told_to_ask(
 	request_tool: types.ModuleType, default: str | None
@@ -279,7 +306,6 @@ def reorder_item(levels: dict[str, float]) -> dict[str, Any]:
 		"item_name": "M20 bolt",
 		"stock_uom": "Nos",
 		"reorder_warehouse": first,
-		"reorder_level": levels.get(first) if first else None,
 		"reorder_levels": levels,
 	}
 
@@ -332,19 +358,34 @@ def test_the_reorder_note_uses_the_level_of_a_non_default_delivery_warehouse(bin
 	assert bins.read_at == [YARD]
 
 
-def test_item_details_keep_the_reorder_level_of_each_warehouse(stub: types.ModuleType) -> None:
+def test_item_details_read_every_default_and_reorder_rule(stub: types.ModuleType) -> None:
+	# More reorder rules than the old joined read's limit (8 rows an item) let through.
 	module = writes()
-	row = {
-		"name": "FAS-M20-60",
-		"item_name": "M20 bolt",
-		"stock_uom": "Nos",
-		"company": COMPANY,
-		"default_warehouse": STORE,
-	}
-	stub.get_list = lambda doctype, **kwargs: [
-		{**row, "reorder_warehouse": STORE, "reorder_level": 200},
-		{**row, "reorder_warehouse": YARD, "reorder_level": 100},
-	]
+	yards = [f"Yard {n} - TRS" for n in range(12)]
+	reads: list[tuple[str, dict[str, Any]]] = []
+
+	def get_list(doctype: str, **kwargs: Any) -> list[dict[str, Any]]:
+		reads.append((doctype, kwargs))
+		if doctype == "Item":
+			return [{"name": "FAS-M20-60", "item_name": "M20 bolt", "stock_uom": "Nos"}]
+		if doctype == "Item Default":
+			rows = [
+				{"parent": "FAS-M20-60", "company": OTHER, "default_warehouse": "Stores - OTH"},
+				{"parent": "FAS-M20-60", "company": COMPANY, "default_warehouse": STORE},
+			]
+			return [row for row in rows if row["company"] == kwargs["filters"]["company"]]
+		assert doctype == "Item Reorder"
+		return [
+			{"parent": "FAS-M20-60", "warehouse": warehouse, "warehouse_reorder_level": 10 * n}
+			for n, warehouse in enumerate([STORE, *yards], start=1)
+		]
+
+	stub.get_list = get_list
 	details = module.item_details(["FAS-M20-60"], COMPANY)["FAS-M20-60"]
-	assert details["reorder_levels"] == {STORE: 200, YARD: 100}
-	assert (details["reorder_warehouse"], details["reorder_level"]) == (STORE, 200)
+	assert details["default_warehouse"] == STORE
+	assert details["reorder_warehouse"] == STORE
+	assert len(details["reorder_levels"]) == 13
+	assert details["reorder_levels"][yards[-1]] == 130
+	assert "reorder_level" not in details
+	# The child reads are not limited, so none can drop a row.
+	assert all("limit" not in kwargs for doctype, kwargs in reads if doctype != "Item")
