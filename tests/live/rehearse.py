@@ -55,7 +55,7 @@ class Prompt:
 
 
 PROMPTS = [
-	Prompt(1, SUPERVISOR, "How much 310UB40 do we have and where?", ["Raw Steel Yard", "56.4"]),
+	Prompt(1, SUPERVISOR, "How much 310UB40 do we have and where?", ["Raw Steel Yard", "56.5"]),
 	Prompt(
 		2,
 		PROJECTS,
