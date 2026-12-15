@@ -77,8 +77,14 @@ def order_tool(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> types
 	monkeypatch.setattr(module, "unreadable", lambda doctype: None)
 	monkeypatch.setattr(module, "site_today", lambda now: date(2026, 12, 10))
 
-	def find_record(doctype: str, text: str, fields: list[str] | None = None) -> dict[str, Any]:
+	module.within = []
+	module.reorder_at = []
+
+	def find_record(
+		doctype: str, text: str, fields: list[str] | None = None, within: dict[str, Any] | None = None
+	) -> dict[str, Any]:
 		if doctype == "Warehouse":
+			module.within.append(within)
 			if text not in module.reads["warehouses"]:
 				raise ToolError(f"No Warehouse has an ID or name containing {text!r}.")
 			company, group, disabled = module.reads["warehouses"][text]
@@ -93,7 +99,13 @@ def order_tool(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> types
 	monkeypatch.setattr(
 		module, "price_list_rate", lambda code, unit, price_list, today, party: (3.12, SUPPLIER)
 	)
-	monkeypatch.setattr(module, "reorder_check", lambda item, quantity, this: (None, None))
+	monkeypatch.setattr(
+		module,
+		"reorder_check",
+		lambda item, quantity, this, warehouse: (
+			module.reorder_at.append((item["name"], warehouse)) or (None, None)
+		),
+	)
 	monkeypatch.setattr(module, "default_tax_template", lambda master, company: module.reads["template"])
 	stub.db.get_value = lambda doctype, name, field: None
 	stub.db.get_single_value = lambda doctype, field: "Standard Buying"
@@ -245,6 +257,22 @@ def test_a_warehouse_the_user_named_is_used_for_every_stock_line_and_not_assumed
 	)
 	assert warehouses(draft) == {"FAS-M20-60": YARD, "OAK-BOARD-25": YARD, "FREIGHT": None}
 	assert delivered(draft) == []
+
+
+def test_a_named_warehouse_is_looked_for_in_the_orders_company(order_tool: types.ModuleType) -> None:
+	order_tool.build_purchase_order(order("FAS-M20-60", warehouse=YARD), ctx())
+	assert order_tool.within == [{"company": COMPANY}]
+
+
+def test_the_reorder_check_is_made_where_each_line_is_delivered(order_tool: types.ModuleType) -> None:
+	order_tool.build_purchase_order(order("FAS-M20-60", "OAK-BOARD-25", "FREIGHT"), ctx())
+	order_tool.build_purchase_order(order("FAS-M20-60", warehouse=YARD), ctx())
+	assert order_tool.reorder_at == [
+		("FAS-M20-60", STORE),
+		("OAK-BOARD-25", STORES),
+		("FREIGHT", None),
+		("FAS-M20-60", YARD),
+	]
 
 
 def test_a_named_warehouse_on_an_order_with_no_stock_lines_is_checked_but_not_used(

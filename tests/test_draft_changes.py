@@ -333,7 +333,12 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 	monkeypatch.setattr(
 		module.writes, "price_list_rate", lambda code, unit, price_list, today, party: fake.prices.get(code)
 	)
-	monkeypatch.setattr(module.writes, "reorder_check", lambda item, adding, this: fake.reorder)
+	fake.reorder_at = []
+	monkeypatch.setattr(
+		module.writes,
+		"reorder_check",
+		lambda item, adding, this, warehouse: fake.reorder_at.append(warehouse) or fake.reorder,
+	)
 	monkeypatch.setattr(module.writes, "digest", lambda doc: {"grand_total": doc.grand_total})
 	yield fake
 	sys.modules.pop("dockethand.tools.changes", None)
@@ -646,6 +651,8 @@ def test_the_reorder_check_runs_for_a_changed_order_quantity(stub: types.ModuleT
 	assert build().notes == ["This order brings projected stock above the reorder level."]
 	stub.reorder = ("Still below the reorder level.", None)
 	assert build().warnings == ["Still below the reorder level."]
+	# Measured where the changed line goes, not wherever the item's reorder level happens to be kept.
+	assert stub.reorder_at == ["Consumables Store - TRS", "Consumables Store - TRS"]
 
 
 def two_line_order(stub: types.ModuleType) -> None:

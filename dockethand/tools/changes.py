@@ -294,10 +294,10 @@ def added_warehouse(item: dict[str, Any], rows: list[Any]) -> tuple[str | None, 
 	return None, ""
 
 
-def quantity_checks(code: str, quantity: float, doc: Any, change: Change) -> None:
+def quantity_checks(code: str, quantity: float, doc: Any, change: Change, warehouse: str | None) -> None:
 	"""The warnings `propose_purchase_order` gives for a quantity, for a changed purchase order line:
-	far more than usual from this supplier, and still below the reorder level (or a note that it
-	clears it)."""
+	far more than usual from this supplier, and still below the reorder level of the warehouse the line
+	goes to (or a note that it clears it)."""
 	item = writes.item_details([code], doc.company).get(code)
 	if not item:
 		return
@@ -309,7 +309,7 @@ def quantity_checks(code: str, quantity: float, doc: Any, change: Change) -> Non
 			f"{domain.show_qty(quantity, unit)} of {code} is more than three times the largest of the last "
 			f"{len(history)} orders ({domain.show_qty(largest, unit)})."
 		)
-	warning, note = writes.reorder_check(item, quantity, "This order")
+	warning, note = writes.reorder_check(item, quantity, "This order", warehouse)
 	change.warnings += [warning] if warning else []
 	change.notes += [note] if note else []
 
@@ -469,7 +469,8 @@ def resolve_lines(
 				op["qty"] = request.quantity
 				change.quantities.append((current.item_code, request.quantity))
 				if change.doctype == "Purchase Order":
-					quantity_checks(current.item_code, request.quantity, doc, change)
+					warehouse = next((r.get("warehouse") for r in doc.items if r.name == current.row), None)
+					quantity_checks(current.item_code, request.quantity, doc, change, warehouse)
 			if request.rate is not None and not diff.same(request.rate, current.rate):
 				op["rate"] = request.rate
 				change.given_rates[current.item_code] = request.rate
