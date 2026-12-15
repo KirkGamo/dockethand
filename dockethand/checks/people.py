@@ -37,6 +37,8 @@ class People:
 	director: str
 	# The users this run created, removed again by the rollback; empty on the demo site.
 	stand_ins: tuple[str, ...] = ()
+	# Whether these are the demo's own users, on the demo site.
+	demo: bool = False
 
 	def describe(self) -> str:
 		return (
@@ -55,37 +57,59 @@ def demo_people() -> People:
 		supervisor=_demo_email(SUPERVISOR),
 		purchasing=_demo_email(PURCHASING),
 		director=_demo_email(DIRECTOR),
+		demo=True,
 	)
 
 
-def _stand_in(title: str, tag: str) -> str:
-	"""A user with the roles the demo user of this job title holds, those that exist on the site."""
+class StandInRefused(Exception):
+	"""The site would not let the check create a stand-in user. That is the site's own rules for new
+	users speaking (a creation limit, a mandatory custom field, a validation hook, a password policy),
+	not a security failure."""
+
+
+def _stand_in(title: str, tag: str, missing: dict[str, list[str]]) -> str:
+	"""A user with the roles the demo user of this job title holds, those that exist on the site. The
+	roles left out are recorded in `missing`."""
 	demo = next(user for user in USERS if user.job_title == title)
 	email = f"dockethand-check-{title.lower().replace(' ', '-')}-{tag}@{STAND_IN_DOMAIN}"
 	roles = [role for role in demo.roles if frappe.db.exists("Role", role)]
-	frappe.get_doc(
-		{
-			"doctype": "User",
-			"email": email,
-			"first_name": "Check",
-			"last_name": title,
-			"send_welcome_email": 0,
-			"roles": [{"role": role} for role in roles],
-		}
-	).insert(ignore_permissions=True)
+	missing[title] = [role for role in demo.roles if role not in roles]
+	try:
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Check",
+				"last_name": title,
+				"send_welcome_email": 0,
+				"roles": [{"role": role} for role in roles],
+			}
+		).insert(ignore_permissions=True)
+	except Exception as error:
+		frappe.clear_messages()
+		raise StandInRefused(
+			f"this site would not let the check create its stand-in {title.lower()} ({email}): "
+			f"{type(error).__name__}: {error}. That comes from the site's own rules for new users (a "
+			"limit on creating users, a mandatory custom field on User, a validation hook or a password "
+			"policy), not from a security failure; nothing was checked"
+		) from error
 	return email
 
 
-def stand_in_people() -> People:
-	"""Stand-ins for the four demo users. Call inside the checks' transaction, as Administrator."""
+def stand_in_people(made: list[str], missing: dict[str, list[str]]) -> People:
+	"""Stand-ins for the four demo users. Call inside the checks' transaction, as Administrator. Each
+	user is added to `made` as soon as it exists, so a run that fails part way can still forget it."""
 	tag = frappe.generate_hash(length=6)
-	made = {title: _stand_in(title, tag) for title in (PROJECT_MANAGER, SUPERVISOR, PURCHASING, DIRECTOR)}
+	emails = {}
+	for title in (PROJECT_MANAGER, SUPERVISOR, PURCHASING, DIRECTOR):
+		emails[title] = _stand_in(title, tag, missing)
+		made.append(emails[title])
 	return People(
-		owner=made[PROJECT_MANAGER],
-		supervisor=made[SUPERVISOR],
-		purchasing=made[PURCHASING],
-		director=made[DIRECTOR],
-		stand_ins=tuple(made.values()),
+		owner=emails[PROJECT_MANAGER],
+		supervisor=emails[SUPERVISOR],
+		purchasing=emails[PURCHASING],
+		director=emails[DIRECTOR],
+		stand_ins=tuple(made),
 	)
 
 
