@@ -368,16 +368,45 @@ def test_item_details_read_every_default_and_reorder_rule(stub: types.ModuleType
 		reads.append((doctype, kwargs))
 		if doctype == "Item":
 			return [{"name": "FAS-M20-60", "item_name": "M20 bolt", "stock_uom": "Nos"}]
+		item = {"parenttype": "Item", "parentfield": "item_defaults"}
 		if doctype == "Item Default":
 			rows = [
-				{"parent": "FAS-M20-60", "company": OTHER, "default_warehouse": "Stores - OTH"},
-				{"parent": "FAS-M20-60", "company": COMPANY, "default_warehouse": STORE},
+				# A brand and an item group named like the item keep defaults in the same table, and
+				# come first here, so taking them would replace the item's own default.
+				{
+					"parenttype": "Brand",
+					"parentfield": "brand_defaults",
+					"parent": "FAS-M20-60",
+					"company": COMPANY,
+					"default_warehouse": "Finished Goods - TRS",
+				},
+				{
+					"parenttype": "Item Group",
+					"parentfield": "item_group_defaults",
+					"parent": "FAS-M20-60",
+					"company": COMPANY,
+					"default_warehouse": "Finished Goods - TRS",
+				},
+				{**item, "parent": "FAS-M20-60", "company": OTHER, "default_warehouse": "Stores - OTH"},
+				{**item, "parent": "FAS-M20-60", "company": COMPANY, "default_warehouse": STORE},
 			]
-			return [row for row in rows if row["company"] == kwargs["filters"]["company"]]
-		assert doctype == "Item Reorder"
+		else:
+			assert doctype == "Item Reorder"
+			rows = [
+				{
+					"parenttype": "Item",
+					"parentfield": "reorder_levels",
+					"parent": "FAS-M20-60",
+					"warehouse": warehouse,
+					"warehouse_reorder_level": 10 * n,
+				}
+				for n, warehouse in enumerate([STORE, *yards], start=1)
+			]
+		# Applied as the database would apply them, the brand's and item group's rows drop out.
 		return [
-			{"parent": "FAS-M20-60", "warehouse": warehouse, "warehouse_reorder_level": 10 * n}
-			for n, warehouse in enumerate([STORE, *yards], start=1)
+			row
+			for row in rows
+			if all(row.get(key) == value for key, value in kwargs["filters"].items() if key != "parent")
 		]
 
 	stub.get_list = get_list
@@ -387,5 +416,9 @@ def test_item_details_read_every_default_and_reorder_rule(stub: types.ModuleType
 	assert len(details["reorder_levels"]) == 13
 	assert details["reorder_levels"][yards[-1]] == 130
 	assert "reorder_level" not in details
+	filters = {doctype: kwargs["filters"] for doctype, kwargs in reads}
+	assert filters["Item Default"]["parenttype"] == filters["Item Reorder"]["parenttype"] == "Item"
+	assert filters["Item Default"]["parentfield"] == "item_defaults"
+	assert filters["Item Reorder"]["parentfield"] == "reorder_levels"
 	# The child reads are not limited, so none can drop a row.
 	assert all("limit" not in kwargs for doctype, kwargs in reads if doctype != "Item")

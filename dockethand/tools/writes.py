@@ -218,7 +218,9 @@ def item_details(codes: list[str], company: str) -> dict[str, dict[str, Any]]:
 	cost centres), its first reorder rule and the reorder level kept for each warehouse.
 
 	The item, its defaults and its reorder rules are three reads, so no limit on a joined read can drop
-	a reorder rule of an item with many of either; the child reads return every row of these items."""
+	a reorder rule of an item with many of either; the child reads return every row of these items.
+	They filter on the parent type and field as well as the name: Item Default is also a table of Brand
+	and Item Group, and `parent_doctype` alone does not keep a brand named like an item out."""
 	rows = frappe.get_list(
 		"Item",
 		filters={"name": ["in", codes]},
@@ -256,7 +258,12 @@ def item_details(codes: list[str], company: str) -> dict[str, dict[str, Any]]:
 	defaults = frappe.get_list(
 		"Item Default",
 		parent_doctype="Item",
-		filters={"parent": ["in", names], "company": company},
+		filters={
+			"parent": ["in", names],
+			"company": company,
+			"parenttype": "Item",
+			"parentfield": "item_defaults",
+		},
 		fields=["parent", *DEFAULT_FIELDS],
 		order_by="idx asc",
 	)
@@ -267,7 +274,7 @@ def item_details(codes: list[str], company: str) -> dict[str, dict[str, Any]]:
 	rules = frappe.get_list(
 		"Item Reorder",
 		parent_doctype="Item",
-		filters={"parent": ["in", names]},
+		filters={"parent": ["in", names], "parenttype": "Item", "parentfield": "reorder_levels"},
 		fields=["parent", "warehouse", "warehouse_reorder_level"],
 		order_by="idx asc",
 	)
