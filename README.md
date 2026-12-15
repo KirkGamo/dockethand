@@ -51,6 +51,8 @@ More: [the receipt beside the draft purchase order](docs/images/receipt-draft.pn
 
 ## Quick start
 
+The quick start runs a demo: a Docker Compose stack with its own ERPNext site and the Tasman Ridge demo data, for trying Dockethand on your own machine. To add Dockethand to an ERPNext site you already run, skip to [Install on your own site](#install-on-your-own-site).
+
 You need Docker Desktop (WSL 2 backend on Windows) with Compose v2.23 or later, about 8 GB of free disk, 4 GB of memory for Docker, port 8080 free, and a Gemini API key from Google AI Studio (the free tier is enough).
 
 | Step | Command                                                                                          | Time                                                                    |
@@ -69,6 +71,10 @@ Two more commands, run from the repository root, with `docker compose -f docker/
 - `cd tests/smoke && npm ci && node smoke.mjs` drives the panel in a real browser against the running site in replay mode. It is opt-in and never runs in CI. See [Smoke test in a browser](docker/README.md#smoke-test-in-a-browser).
 
 The unit tests run without Frappe: `pytest` for Python and `node --test "tests/js/*.test.mjs"` for the panel's modules.
+
+## Install on your own site
+
+You need ERPNext 16.63 or later on Frappe 16.60 or later (both below 17, Python 3.14) on a bench you manage, and a model key or endpoint. [docs/install.md](docs/install.md) covers getting and installing the app, first setup, roles, the allowlists, background workers, checking it works, troubleshooting, updating and removing. Those steps have not yet been followed on a standard bench outside this project's Docker image.
 
 ## Demo users
 
@@ -111,6 +117,7 @@ flowchart LR
 
 The agent core is plain Python that the unit tests drive without Frappe. Tools reach ERPNext only through the ORM, as the user who asked. Turns run on their own queue and stream to the panel over Frappe's realtime channel.
 
+- [docs/install.md](docs/install.md): installing Dockethand on an existing ERPNext site and setting it up
 - [docs/architecture.md](docs/architecture.md): components, the life of a question and of a write, permissions, security, model strategy, testing
 - [docs/d365-mapping.md](docs/d365-mapping.md): Dynamics 365 Finance and Operations concepts and their ERPNext equivalents, and how the loaders map a data entity export
 - [docs/fit-gap.md](docs/fit-gap.md): what ERPNext covers for a fabricator, the gaps, and a migration outline
@@ -184,7 +191,7 @@ dockethand/              the Frappe app
   public/                the panel (Vue, plain JS modules, SCSS) and the Tasman Ridge marks
   api.py, jobs.py, store.py, realtime.py, settings.py, hooks.py
 docker/                  Dockerfile, compose.yaml, .env.example, README
-docs/                    architecture, D365 mapping, fit-gap, demo script, MCP, ADRs, contracts, design
+docs/                    install guide, architecture, D365 mapping, fit-gap, demo script, MCP, ADRs, contracts, design
 tests/                   unit tests (pytest and node), fakes, the panel harness, opt-in live and smoke tests
 .github/                 CI and the pull request template
 ```

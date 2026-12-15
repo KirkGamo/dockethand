@@ -4,6 +4,8 @@ The Compose stack runs ERPNext v16.63.0 with the `dockethand` app baked into a l
 
 Use that address, not `localhost:8080`: Desk loads at both, but live updates only connect when the address matches the site name. The stack can also serve a second site beside the demo site; see [A second site](#a-second-site).
 
+To install Dockethand on an ERPNext site you already run, without this stack, see [docs/install.md](../docs/install.md).
+
 Run every command below from the repository root in PowerShell. Compose reads `docker/.env` if it exists.
 
 ## Prerequisites
