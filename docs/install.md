@@ -6,12 +6,10 @@ This guide takes an ERPNext 16 site you already run on a bench, in development w
 
 In the commands below, replace `<site>` with your site's name and run them from your bench folder (`frappe-bench`).
 
-<!-- RELEASE: replace every vX.Y.Z in this file with the first release that includes #101, #102 and #103. -->
-
-**Short version.** With release vX.Y.Z or later:
+**Short version.** With release v0.4.0 or later:
 
 ```bash
-bench get-app --branch vX.Y.Z https://github.com/KirkGamo/dockethand
+bench get-app --branch v0.4.0 https://github.com/KirkGamo/dockethand
 bench exclude-app dockethand
 bench --site <site> install-app dockethand
 bench restart
@@ -45,13 +43,13 @@ Then enter the model key on Dockethand Settings, give people the Dockethand User
 Fetch the app at a release tag, keep `bench update` from pulling it, install it on your site, then restart:
 
 ```bash
-bench get-app --branch vX.Y.Z https://github.com/KirkGamo/dockethand
+bench get-app --branch v0.4.0 https://github.com/KirkGamo/dockethand
 bench exclude-app dockethand
 bench --site <site> install-app dockethand
 bench restart
 ```
 
-This guide needs release **vX.Y.Z or later**: in v0.3.1 and earlier, questions only run on a bench that has a `dockethand` queue (section 6), and the setup checklist and the usage workspace on a site without the demo data are missing.
+This guide needs release **v0.4.0 or later**: in v0.3.1 and earlier, questions only run on a bench that has a `dockethand` queue (section 6), and the setup checklist and the usage workspace on a site without the demo data are missing.
 
 - `bench exclude-app dockethand` matters: a tag leaves the app on no branch, and `bench update` stops with an error when it tries to pull an app that is on no branch, after it has pulled Frappe and ERPNext and before it installs requirements, builds and migrates. Excluded, Dockethand stays at the release you chose while `bench update` keeps working for the other apps; requirements, builds and migrations still include it. Section 10 covers moving to a newer release.
 
