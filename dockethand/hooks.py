@@ -58,14 +58,15 @@ fixtures = [
 	},
 ]
 
-# Settings defaults and the default allowlists, without overwriting an administrator's edits.
+# Settings defaults and the default allowlists, without overwriting an administrator's edits; an
+# install adds the default allowlists even if an earlier install's marker was left behind.
 # Frappe's own MCP server is switched off once, at install only: turning it back on afterwards is
 # the administrator's choice, so nothing switches it off again on migrate. The usage workspace for
 # System Managers is created at install, and again by a migrate that finds it deleted; it comes after
 # the settings, whose price currency names the cost card. A failure there fails an install but only
 # logs an error on migrate.
 after_install = [
-	"dockethand.settings.ensure_defaults",
+	"dockethand.install.fill_in_settings",
 	"dockethand.install.switch_off_frappe_mcp",
 	"dockethand.usage_workspace.ensure_usage_workspace",
 ]
@@ -73,6 +74,9 @@ after_migrate = [
 	"dockethand.settings.ensure_defaults",
 	"dockethand.usage_workspace.ensure_usage_workspace_on_migrate",
 ]
+# Frappe deletes the Dockethand module on uninstall; this clears the two things the app wrote outside
+# it, so a reinstall starts as a first install does (dockethand/uninstall.py says what stays, and why).
+after_uninstall = ["dockethand.uninstall.after_uninstall"]
 
 # A Dockethand User reads only their own sessions, turns, actions and tool log entries
 # (docs/contracts.md section 7).

@@ -13,6 +13,8 @@ from dockethand import hooks
 
 SETTINGS_MODULE = "frappe.core.doctype.system_settings.system_settings"
 SWITCH_OFF = "dockethand.install.switch_off_frappe_mcp"
+# The real name in dockethand.settings, which needs Frappe to import.
+ALLOWLISTS_SEEDED = "dockethand_allowlists_seeded"
 
 
 class FakeSite:
@@ -23,6 +25,9 @@ class FakeSite:
 		self.has_field = has_field
 		self.writes: list[tuple[str, str, Any]] = []
 		self.cache_cleared = 0
+		# Site defaults as (parent, key) -> value, and the calls in the order they were made.
+		self.defaults: dict[tuple[str, str], str] = {}
+		self.calls: list[str] = []
 
 
 @pytest.fixture
@@ -45,11 +50,28 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[types.ModuleType,
 	def clear_cache() -> None:
 		site.cache_cleared += 1
 
+	def clear_default(key: str, parent: str) -> None:
+		site.calls.append(f"clear_default {parent} {key}")
+		site.defaults.pop((parent, key), None)
+
+	def ensure_defaults() -> None:
+		# The real one adds the allowlists only while the marker is absent, then sets it.
+		seeded = ("__default", ALLOWLISTS_SEEDED) in site.defaults
+		site.calls.append("ensure_defaults" + (" (allowlists already seeded)" if seeded else ""))
+		site.defaults["__default", ALLOWLISTS_SEEDED] = "1"
+
 	fake.get_meta = get_meta
 	fake.db = types.SimpleNamespace(get_singles_dict=get_singles_dict, set_single_value=set_single_value)
 	settings_module = types.ModuleType(SETTINGS_MODULE)
 	settings_module.clear_system_settings_cache = clear_cache
+	defaults_module = types.ModuleType("frappe.defaults")
+	defaults_module.clear_default = clear_default
+	dockethand_settings = types.ModuleType("dockethand.settings")
+	dockethand_settings.ALLOWLISTS_SEEDED = ALLOWLISTS_SEEDED
+	dockethand_settings.ensure_defaults = ensure_defaults
 	monkeypatch.setitem(sys.modules, "frappe", fake)
+	monkeypatch.setitem(sys.modules, "frappe.defaults", defaults_module)
+	monkeypatch.setitem(sys.modules, "dockethand.settings", dockethand_settings)
 	parts = SETTINGS_MODULE.split(".")
 	for depth in range(2, len(parts)):
 		monkeypatch.setitem(sys.modules, ".".join(parts[:depth]), types.ModuleType(".".join(parts[:depth])))
@@ -122,7 +144,7 @@ def _registered(hook: object) -> list[str]:
 
 def test_install_hook_registers_the_switch_and_nothing_runs_it_again() -> None:
 	assert _registered(hooks.after_install) == [
-		"dockethand.settings.ensure_defaults",
+		"dockethand.install.fill_in_settings",
 		SWITCH_OFF,
 		"dockethand.usage_workspace.ensure_usage_workspace",
 	]
@@ -132,3 +154,19 @@ def test_install_hook_registers_the_switch_and_nothing_runs_it_again() -> None:
 	assert "System Settings" not in getattr(hooks, "doc_events", {})
 	patches = Path(__file__).resolve().parent.parent / "dockethand" / "patches.txt"
 	assert "mcp" not in patches.read_text(encoding="utf-8")
+
+
+def test_an_install_adds_the_allowlists_even_when_an_old_marker_was_left_behind(
+	install: tuple[types.ModuleType, FakeSite],
+) -> None:
+	module, site = install
+	# Left by an uninstall of a release that did not clear it.
+	site.defaults["__default", ALLOWLISTS_SEEDED] = "1"
+	module.fill_in_settings()
+	assert site.calls == [f"clear_default __default {ALLOWLISTS_SEEDED}", "ensure_defaults"]
+	assert site.defaults == {("__default", ALLOWLISTS_SEEDED): "1"}
+
+
+def test_migrate_keeps_the_marker_so_removed_allowlist_rows_stay_removed() -> None:
+	assert _registered(hooks.after_migrate)[0] == "dockethand.settings.ensure_defaults"
+	assert "dockethand.install.fill_in_settings" not in _registered(hooks.after_migrate)

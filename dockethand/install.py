@@ -2,6 +2,9 @@
 
 import frappe
 from frappe.core.doctype.system_settings.system_settings import clear_system_settings_cache
+from frappe.defaults import clear_default
+
+from dockethand.settings import ALLOWLISTS_SEEDED, ensure_defaults
 
 SYSTEM_SETTINGS = "System Settings"
 FRAPPE_MCP_FIELD = "enable_mcp"
@@ -9,6 +12,22 @@ FRAPPE_MCP_OFF_MESSAGE = (
 	"Dockethand switched off Frappe's own MCP server (System Settings, Enable MCP); "
 	"docs/mcp.md in the Dockethand repository explains why and what turning it back on exposes."
 )
+
+
+def clear_allowlists_marker() -> None:
+	"""Forget that the default allowlists were added, so they are added again."""
+	clear_default(key=ALLOWLISTS_SEEDED, parent="__default")
+
+
+def fill_in_settings() -> None:
+	"""Fill in Dockethand Settings and add the default allowlists, at install.
+
+	An install always starts from new settings: uninstalling deletes Dockethand Settings with the rest
+	of the module. A marker left by an earlier install (releases up to 0.4.0 did not clear it on
+	uninstall) would otherwise keep the allowlists empty, so it is cleared first.
+	"""
+	clear_allowlists_marker()
+	ensure_defaults()
 
 
 def switch_off_frappe_mcp() -> None:
