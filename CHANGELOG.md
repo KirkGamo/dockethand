@@ -6,6 +6,34 @@ The app was called Foreman through v0.2.1 and was renamed Dockethand in v0.3.0. 
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-16
+
+Fixes for a site that uninstalls the app and installs it again, and for the warehouse Dockethand picks when it prepares a purchase order or a material request.
+
+### Fixed
+
+- Uninstalling the app clears the marker that says the default allowlists were added, and the replay setting in site config. Releases up to 0.4.0 left the marker behind, so a site that installed the app again started with empty allowlists. Installing 0.4.1 also clears a marker an older release left (#118).
+- Material requests get the same warehouse checks and fallbacks as purchase orders. A line with no warehouse of its own falls back to the company's default warehouse, and a group warehouse, a disabled one or another company's is refused in plain words instead of reaching ERPNext as a validation error (#115).
+- A warehouse named in words is looked for among the order's company's warehouses first, so a name two companies share no longer stops the order (#115).
+- The reorder note is worked out for the warehouse each line is delivered to, against the reorder level kept for that warehouse (#115).
+- A stock transfer whose target would be its own source is refused, and Dockethand asks where the stock goes (#115).
+
+### Added
+
+- A contributing guide, a security policy and this changelog (#114).
+- CI uninstalls and reinstalls the app in the stock ERPNext image and fails on anything of Dockethand's left behind, and upgrades a v0.3.1 site by the install guide's steps (#118).
+
+### Upgrading
+
+From 0.4.0: update the app as [docs/install.md](docs/install.md) section 10 describes, run `bench --site <site> migrate` and restart the bench. The demo stack needs only a rebuild.
+
+### Known limits
+
+- `bench update` is not tested with Dockethand; the install guide keeps the app out of it.
+- CI upgrades from v0.3.1 only. The step from 0.4.0 was run on the project's own Docker stack, not in CI.
+- Nobody has followed the install guide end to end on a production bench.
+- Uninstalling keeps the Dockethand User role and who holds it, and leaves Frappe's own MCP server switched off.
+
 ## [0.4.0] - 2026-12-15
 
 The first release that installs on an existing ERPNext 16 site without the demo stack. Start with [docs/install.md](docs/install.md).
@@ -136,7 +164,8 @@ First tagged version of Foreman for ERPNext: an assistant inside ERPNext Desk th
 
 - The model runs on a free tier; the full-page view with a conversation list (#29) was not built until 0.2.0.
 
-[Unreleased]: https://github.com/KirkGamo/dockethand/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/KirkGamo/dockethand/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/KirkGamo/dockethand/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/KirkGamo/dockethand/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/KirkGamo/dockethand/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/KirkGamo/dockethand/compare/v0.2.1...v0.3.0
