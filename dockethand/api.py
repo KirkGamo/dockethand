@@ -14,14 +14,14 @@ from dockethand import cost
 from dockethand.access import can_use_dockethand, store_writes
 from dockethand.agent import actions, messages
 from dockethand.agent.events import EVENT_NAME, action_updated, iso_utc
-from dockethand.agent.loop import INTERNAL, NOT_STARTED
+from dockethand.agent.loop import INTERNAL, NOT_STARTED, RETRYABLE, STOPPED
 from dockethand.agent.tooling import ToolContext
 from dockethand.boot import is_demo_site
 from dockethand.codec import dumps, loads
 from dockethand.context import system_prompt, user_context
 from dockethand.failures import failure_message
 from dockethand.queues import enqueue_turn
-from dockethand.realtime import CACHE_GRACE_SECONDS, read_snapshot, request_stop
+from dockethand.realtime import CACHE_GRACE_SECONDS, read_snapshot, request_stop, stop_requested
 from dockethand.settings import Config, load_config
 from dockethand.starter_prompts import Needs, select_prompts
 from dockethand.store import ACTION, SESSION, TURN, action_dict, draft_state
@@ -103,10 +103,11 @@ def _ended_unstarted(row: Any, config: Config) -> bool:
 def _stale_code(row: Any, config: Config) -> str | None:
 	"""Why a running turn is over although nothing has finished it, or None while it may still finish.
 
-	A turn that never started is over at its deadline and says the server was busy; one that started
-	is dead at its deadline plus the grace, when its worker must be gone (section 5.1)."""
+	A turn that never started is over at its deadline and says the server was busy, or that the user
+	stopped it when they pressed Stop while it waited; one that started is dead at its deadline plus
+	the grace, when its worker must be gone (section 5.1)."""
 	if _ended_unstarted(row, config):
-		return NOT_STARTED
+		return STOPPED if stop_requested(row.name) else NOT_STARTED
 	if _is_dead(row.started_at, config):
 		return INTERNAL
 	return None
@@ -128,7 +129,7 @@ def _close_stale_turn(session: str, turn: str, code: str, config: Config) -> Non
 			"status": "Failed",
 			"error_code": code,
 			"error_message": failure_message(code),
-			"retryable": 1,
+			"retryable": int(code in RETRYABLE),
 			"ended_at": now,
 		},
 	)
@@ -252,8 +253,15 @@ def send_message(
 				).format(config.limits.max_session_turns),
 			)
 		if row.running_turn:
+			# A locking read: it waits for a job recording its start on this turn and then sees it,
+			# where a plain read could see this transaction's older snapshot and close a turn
+			# that is running.
 			running = frappe.db.get_value(
-				TURN, row.running_turn, ["status", "started_at", "job_started_at"], as_dict=True
+				TURN,
+				row.running_turn,
+				["status", "started_at", "job_started_at"],
+				as_dict=True,
+				for_update=True,
 			)
 			if running and running.status == "Running":
 				stale = _stale_code(running, config)
@@ -367,7 +375,7 @@ def _turn_payload(row: Any, config: Config) -> dict[str, Any]:
 		if stale := _stale_code(row, config):
 			# Closed for real by the next send_message; shown as failed now so the panel moves on.
 			status = "failed"
-			error = {"code": stale, "message": failure_message(stale), "retryable": True}
+			error = {"code": stale, "message": failure_message(stale), "retryable": stale in RETRYABLE}
 		else:
 			waiting = not row.job_started_at
 			deadline = _deadline(row.started_at, config)

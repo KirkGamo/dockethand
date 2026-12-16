@@ -98,7 +98,14 @@ def _record_job_start(turn: str) -> None:
 	job lost with its queue (docs/contracts.md section 5.1).
 	"""
 	with store_writes():
-		frappe.db.set_value(TURN, turn, "job_started_at", to_db(utcnow()), update_modified=False)
+		# Only while the turn is still running: `send_message` may have closed it since it was read.
+		frappe.db.set_value(
+			TURN,
+			{"name": turn, "status": "Running"},
+			"job_started_at",
+			to_db(utcnow()),
+			update_modified=False,
+		)
 	frappe.db.commit()
 
 

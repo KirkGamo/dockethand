@@ -1,0 +1,85 @@
+"""`run_turn_job` against a stand-in `frappe`: it records that a worker picked the turn up, committed,
+before the loop runs, and only for a turn that is still the session's running turn (#105)."""
+
+import importlib
+import sys
+import types
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from tests.test_writes_stubbed import stub  # noqa: F401  (pytest fixture)
+
+TURN = "turn_aaaaaaaaaaaaaaaa"
+SESSION = "ses_bbbbbbbbbbbbbbbb"
+
+
+class JobDb:
+	def __init__(self, log: list[Any], status: str, running_turn: str) -> None:
+		self.log = log
+		self.status = status
+		self.running_turn = running_turn
+
+	def get_value(self, doctype: str, name: Any, fields: Any = None, **kwargs: Any) -> Any:
+		if doctype == "Dockethand Chat Turn":
+			return types.SimpleNamespace(
+				status=self.status,
+				user="kiri@example.com",
+				user_text="How many M20 bolts?",
+				page=None,
+				client_ref="fm-1",
+				started_at=None,
+			)
+		return types.SimpleNamespace(
+			running_turn=self.running_turn, provider="gemini", model="m", system_prompt="You are Dockethand."
+		)
+
+	def set_value(self, *args: Any, **kwargs: Any) -> None:
+		self.log.append(("set_value", args, kwargs))
+
+	def commit(self) -> None:
+		self.log.append(("commit",))
+
+
+@pytest.fixture
+def jobs(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:  # noqa: F811
+	for name in ("dockethand.jobs", "dockethand.clients"):
+		monkeypatch.delitem(sys.modules, name, raising=False)
+	stub.flags = types.SimpleNamespace(dockethand_store_writes=None)
+	module = importlib.import_module("dockethand.jobs")
+	module.log = []
+	config = types.SimpleNamespace(limits=types.SimpleNamespace(turn_timeout_seconds=90))
+	monkeypatch.setattr(module, "load_config", lambda: config)
+	monkeypatch.setattr(module, "TurnLive", lambda **kwargs: types.SimpleNamespace(**kwargs))
+	monkeypatch.setattr(module, "FrappeStore", lambda live: "store")
+	monkeypatch.setattr(module, "Emitter", lambda live: "emit")
+	monkeypatch.setattr(module, "user_context", lambda user: "context")
+	monkeypatch.setattr(module, "build_client", lambda *args: "llm")
+	monkeypatch.setattr(module, "get_registry", lambda: "registry")
+	monkeypatch.setattr(module, "run_turn", lambda **kwargs: module.log.append(("run_turn",)))
+	yield module
+	for name in ("dockethand.jobs", "dockethand.clients"):
+		sys.modules.pop(name, None)
+
+
+def test_the_start_is_recorded_and_committed_before_the_loop_runs(jobs: Any) -> None:
+	jobs.frappe.db = JobDb(jobs.log, "Running", TURN)
+	jobs.run_turn_job(session=SESSION, turn=TURN)
+	assert [entry[0] for entry in jobs.log] == ["set_value", "commit", "run_turn"]
+	_, args, kwargs = jobs.log[0]
+	doctype, filters, field = args[:3]
+	assert doctype == "Dockethand Chat Turn"
+	# Written only while the turn is still running, in case it was closed since it was read.
+	assert filters == {"name": TURN, "status": "Running"}
+	assert field == "job_started_at"
+	assert kwargs == {"update_modified": False}
+
+
+@pytest.mark.parametrize(
+	("status", "running_turn"), [("Failed", TURN), ("Running", "turn_cccccccccccccccc"), ("Running", None)]
+)
+def test_a_turn_that_is_no_longer_running_records_nothing(jobs: Any, status: str, running_turn: Any) -> None:
+	jobs.frappe.db = JobDb(jobs.log, status, running_turn)
+	jobs.run_turn_job(session=SESSION, turn=TURN)
+	assert jobs.log == []
