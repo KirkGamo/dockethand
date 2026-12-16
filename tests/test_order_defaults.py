@@ -151,7 +151,7 @@ def test_an_item_with_a_default_warehouse_keeps_the_demo_docket(order_tool: type
 	assert warehouses(draft) == {"FAS-M20-60": STORE}
 	assert draft.assumptions[-2:] == [
 		f"Delivered to {STORE}, the item's default warehouse.",
-		f"GST from the company's default template, {TEMPLATE}.",
+		f"Tax from the company's default template, {TEMPLATE}.",
 	]
 	assert not any(line.startswith("No tax") for line in draft.assumptions)
 
@@ -367,7 +367,7 @@ def test_a_quotation_without_a_tax_template_says_no_tax_was_added(
 	]
 	order_tool.reads["template"] = "NZ GST 15% Sales - TRS"
 	draft = order_tool.build_quotation(quote, ctx())
-	assert draft.assumptions[-1] == "GST from the company's default template, NZ GST 15% Sales - TRS."
+	assert draft.assumptions[-1] == "Tax from the company's default template, NZ GST 15% Sales - TRS."
 
 
 class Line(types.SimpleNamespace):
@@ -450,6 +450,27 @@ def test_the_docket_puts_rates_before_the_no_tax_note(order_tool: types.ModuleTy
 	]
 	assert [total["label"] for total in docket["totals"]] == ["Subtotal", "Total"]
 	assert {"label": "Deliver to", "value": STORES, "type": "text"} in docket["fields"]
+
+
+def test_the_docket_puts_rates_before_the_tax_line(order_tool: types.ModuleType) -> None:
+	draft = order_tool.build_purchase_order(order("OAK-BOARD-25"), ctx())
+	# Without a delivery line the tax line is the first of the closing lines the rates go before.
+	draft.assumptions = [line for line in draft.assumptions if not line.startswith("Delivered")]
+	row = Line(item_code="OAK-BOARD-25", item_name="Oak board", uom="Nos", qty=10, rate=3.12, amount=31.2)
+	doc = Line(
+		doctype="Purchase Order",
+		currency="NZD",
+		items=[row],
+		taxes=[],
+		net_total=31.2,
+		grand_total=31.2,
+		meta=Meta({"items", "grand_total"}),
+	)
+	docket = order_tool.preview(draft, doc, "0" * 64, TODAY)
+	assert docket["assumptions"][-2:] == [
+		f"Rate $3.12 for OAK-BOARD-25 from {SUPPLIER}'s price in the Standard Buying price list.",
+		f"Tax from the company's default template, {TEMPLATE}.",
+	]
 
 
 def test_the_purchase_order_input_takes_an_optional_warehouse() -> None:

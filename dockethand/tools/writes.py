@@ -2,7 +2,7 @@
 
 A write tool never writes (docs/contracts.md section 1.2, rule 6). It checks the user may create the
 record type, resolves what the model named, works out every default in code (price, warehouse, date,
-GST, cost centre), then builds the document and runs ERPNext's own validation on it inside a
+tax, cost centre), then builds the document and runs ERPNext's own validation on it inside a
 savepoint that is always rolled back. What ERPNext made of it (lines, totals, taxes, cost centres)
 becomes the docket, and every "Assumed" line on it is written from the validated document and from
 what the builder itself defaulted, never by the model. The pending Dockethand Action keeps the tool
@@ -526,6 +526,15 @@ def delivery_assumptions(placed: list[tuple[str, str, str | None]], count: int) 
 	return lines
 
 
+# Starts the line naming the tax template; `preview` finds it by this to put rate lines before it.
+TAX_FROM = "Tax from the company's default template"
+
+
+def tax_assumption(template: str) -> str:
+	"""The tax template the builder applied, named as the site names it."""
+	return f"{TAX_FROM}, {template}."
+
+
 def no_tax_assumption(company: str, kind: str) -> str:
 	"""Said when no tax template applies, so a total without tax is not taken for one with it. Worded
 	for any country: a plain site may have no tax templates at all."""
@@ -787,7 +796,7 @@ def build_purchase_order(tool_input: ProposePurchaseOrderInput, ctx: ToolContext
 		template = default_tax_template("Purchase Taxes and Charges Template", company)
 	assumptions += delivery_assumptions(placed, len(items))
 	if template:
-		assumptions.append(f"GST from the company's default template, {template}.")
+		assumptions.append(tax_assumption(template))
 	else:
 		assumptions.append(no_tax_assumption(company, "purchase"))
 	values = {
@@ -916,7 +925,7 @@ def build_quotation(tool_input: ProposeQuotationInput, ctx: ToolContext) -> Draf
 	if tool_input.valid_days:
 		assumptions.append(f"Valid for {domain.plural(tool_input.valid_days, 'day')} from today.")
 	if template:
-		assumptions.append(f"GST from the company's default template, {template}.")
+		assumptions.append(tax_assumption(template))
 	else:
 		assumptions.append(no_tax_assumption(company, "sales"))
 	values: dict[str, Any] = {
@@ -1551,7 +1560,7 @@ def preview(draft: Draft, doc: Any, saved_hash: str, today: date) -> dict[str, A
 			(
 				i
 				for i, line in enumerate(assumptions)
-				if line.startswith(("Delivered", "GST", "No tax", "Valid"))
+				if line.startswith(("Delivered", TAX_FROM, "No tax", "Valid"))
 			),
 			len(assumptions),
 		)
