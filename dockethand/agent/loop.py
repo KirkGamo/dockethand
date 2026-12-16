@@ -49,6 +49,8 @@ MODEL_UNREACHABLE: Final = "model_unreachable"
 RATE_LIMITED: Final = "rate_limited"
 INTERNAL: Final = "internal"
 NOT_CONFIGURED: Final = "not_configured"
+# The turn's deadline passed while its job was still waiting in the queue, so no work was done.
+NOT_STARTED: Final = "not_started"
 
 FAILURE_CODES: Final = frozenset(
 	{
@@ -62,9 +64,10 @@ FAILURE_CODES: Final = frozenset(
 		RATE_LIMITED,
 		INTERNAL,
 		NOT_CONFIGURED,
+		NOT_STARTED,
 	}
 )
-RETRYABLE: Final = frozenset({MODEL_UNREACHABLE, RATE_LIMITED, INTERNAL})
+RETRYABLE: Final = frozenset({MODEL_UNREACHABLE, RATE_LIMITED, INTERNAL, NOT_STARTED})
 # A rate limit lifting this far ahead is a used-up daily quota, which pressing Retry will not fix.
 LONG_RATE_LIMIT_SECONDS: Final = 3600.0
 
@@ -80,6 +83,7 @@ PREVIOUS_TURN_ENDINGS: Final = {
 	RATE_LIMITED: "was turned away by the model provider's rate limit",
 	INTERNAL: "failed with an unexpected error",
 	NOT_CONFIGURED: "could not reach the model because Dockethand is not set up correctly",
+	NOT_STARTED: "never started because the server was busy",
 }
 
 Event = dict[str, Any]
@@ -235,6 +239,8 @@ def run_turn(
 	"""Run one turn to its end and report how it ended. Never raises for a failure of the turn itself.
 
 	`started_at` is when the turn was accepted; the deadline runs from it, not from when this job began.
+	A job that begins after the deadline has waited out the whole turn in the queue: the turn ends
+	`not_started` at once, with nothing stored or sent to the model.
 	`previous_turn` is the failure code of the session's latest turn when it did not complete and this
 	is not a retry of it.
 	"""
@@ -310,6 +316,8 @@ class _Turn:
 		self.retry_after: float | None = None
 
 	def run(self) -> TurnOutcome:
+		if self._past_deadline():
+			return self._finish(NOT_STARTED)
 		code: str | None
 		try:
 			self._run()

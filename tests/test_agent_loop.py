@@ -3,7 +3,7 @@
 import itertools
 import json
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -478,9 +478,29 @@ def test_deadline_passing_while_streaming_is_a_timeout(h: Harness, make_llm: Cal
 
 def test_deadline_runs_from_when_the_turn_was_accepted(h: Harness) -> None:
 	llm = ScriptedClient([say("never")])
+	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=89))
+	assert outcome.status == "completed"
+	assert len(llm.requests) == 1
+	assert llm.requests[0].timeout == 1.0
+
+
+def test_a_job_that_starts_after_the_deadline_never_started(h: Harness) -> None:
+	"""The turn waited out its whole time in the queue: nothing is stored, the model is not called,
+	and the failure says so, with Retry offered, rather than ask for less (#105)."""
+	llm = ScriptedClient([say("never")])
 	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=90))
-	assert_failed(h, outcome, "timeout", False)
+	assert_failed(h, outcome, "not_started", True)
 	assert llm.requests == []
+	assert h.types() == ["turn_failed"]
+	assert h.store.messages == []
+	assert h.store.tool_log == []
+
+
+def test_a_turn_after_one_that_never_started_is_told_so() -> None:
+	block = build_context_block(
+		now=datetime(2026, 12, 16, tzinfo=UTC), time_zone="UTC", page=None, previous_turn="not_started"
+	)
+	assert "previous turn: never started because the server was busy;" in block
 
 
 def test_time_left_is_passed_to_the_client(h: Harness, make_llm: Callable[..., Any]) -> None:
