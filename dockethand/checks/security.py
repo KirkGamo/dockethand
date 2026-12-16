@@ -28,7 +28,7 @@ import frappe.client
 from frappe.utils.password import set_encrypted_password
 
 import dockethand.readiness as readiness
-from dockethand import api, usage, usage_figures, usage_workspace
+from dockethand import api, connection, usage, usage_figures, usage_workspace
 from dockethand.access import DOCKETHAND_USER_ROLE, store_writes
 from dockethand.agent import actions
 from dockethand.agent.tooling import ToolContext, ToolKind, ToolResult
@@ -1800,20 +1800,79 @@ def _checklist_shows_no_key() -> str:
 	return f"{len(json.loads(answer))} pieces, no key value"
 
 
+# A port nothing listens on, so the connection test fails at once and nothing leaves the server.
+CLOSED_ADDRESS = "http://127.0.0.1:9/v1"
+
+
+def _connection_test_post_only() -> str:
+	methods = frappe.allowed_http_methods_for_whitelisted_func.get(connection.test_connection)
+	expect(methods == ["POST"], f"accepted methods {methods}")
+	return "POST only"
+
+
+def _connection_test_shows_no_key() -> str:
+	"""The answer is an outcome and a sentence. The test runs against a closed local port, so no
+	request reaches a provider; replay is switched off for this process alone, because it lives in site
+	config, outside the transaction."""
+	frappe.set_user("Administrator")
+	before = load_config().api_key
+	set_encrypted_password(SETTINGS, SETTINGS, CHECKLIST_KEY, "api_key")
+	frappe.db.set_single_value(
+		SETTINGS, {"provider": "openai_compatible", "base_url": CLOSED_ADDRESS, "model": "check-model"}
+	)
+	_become(who().director)
+	replay = connection.replay_on
+	connection.replay_on = lambda: False
+	try:
+		answer = connection.test_connection()
+	finally:
+		connection.replay_on = replay
+	expect(set(answer) == {"outcome", "message"}, f"answer has {sorted(answer)}")
+	expect(answer["outcome"] == "unreachable", f"outcome {answer['outcome']}")
+	text = json.dumps(answer)
+	for key in (CHECKLIST_KEY, before):
+		expect(not key or key not in text, "a key value is in the answer")
+	return f"{answer['outcome']}, no key value"
+
+
+def _setup_fields_hidden() -> str:
+	"""A Dockethand User reads their own turns, but not which set-up problem ended one, nor the
+	fingerprint of the settings it ran with."""
+	for field in ("setup_problem", "setup_fingerprint"):
+		raises(frappe.PermissionError, lambda field=field: frappe.get_list(TURN, fields=["name", field]))
+		raises(
+			frappe.PermissionError,
+			lambda field=field: frappe.get_list(TURN, filters={field: ["is", "set"]}, pluck="name"),
+		)
+	return "PermissionError for both fields"
+
+
 def readiness_checks() -> list[Check]:
 	people = who()
+	refused_users = (("Dockethand User", people.owner), ("supervisor", people.supervisor), ("Guest", "Guest"))
 	items: list[Check] = [
 		Check(
 			f"{label}: settings checklist refused",
 			lambda user=user: _as(user, lambda: raises(frappe.PermissionError, readiness.missing_pieces)),
 		)
-		for label, user in (
-			("Dockethand User", people.owner),
-			("supervisor", people.supervisor),
-			("Guest", "Guest"),
-		)
+		for label, user in refused_users
 	]
 	items.append(Check("System Manager: settings checklist holds no key value", _checklist_shows_no_key))
+	items += [
+		Check(
+			f"{label}: connection test refused",
+			lambda user=user: _as(user, lambda: raises(frappe.PermissionError, connection.test_connection)),
+		)
+		for label, user in refused_users
+	]
+	items.append(Check("connection test is POST only", _connection_test_post_only))
+	items.append(
+		Check("System Manager: connection test answer holds no key value", _connection_test_shows_no_key)
+	)
+	items += [
+		Check(f"{label}: turn set-up problem not readable", lambda user=user: _as(user, _setup_fields_hidden))
+		for label, user in refused_users[:2]
+	]
 	return items
 
 

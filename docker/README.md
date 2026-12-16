@@ -161,7 +161,7 @@ The "Site checks" workflow (`.github/workflows/site.yml`) runs on every pull req
 
 1. writes `docker/.env` from `docker/.env.example` with throwaway passwords made for the run and masked in the log, and the model keys empty;
 2. builds the image and runs `up -d`, which creates and seeds the demo site from nothing; if `create-site` fails or takes more than 20 minutes, the job prints its log and stops;
-3. runs the security check on the demo site and requires it to exit 0 with no FAIL line and a last line saying every check passed and none was skipped, with at least as many checks as `DEMO_SITE_SECURITY_CHECKS` in the workflow (143 today; it is raised when checks are added, so a run that shrinks fails);
+3. runs the security check on the demo site and requires it to exit 0 with no FAIL line and a last line saying every check passed and none was skipped, with at least as many checks as `DEMO_SITE_SECURITY_CHECKS` in the workflow (150 today; it is raised when checks are added, so a run that shrinks fails);
 4. runs the replay rehearsal of the ten demo prompts (replay on, then off again) and fails if any prompt fails; the transcript is kept as the `site-checks` artifact;
 5. runs the browser smoke test with the runner's Chrome; its output is kept in the same artifact;
 6. checks that no turn on the demo site was answered by a model and that some were replayed;
@@ -252,7 +252,7 @@ Bench commands take the site's name:
 docker compose -f docker/compose.yaml exec backend bench --site plain.localhost list-apps
 ```
 
-The site security check runs here too, before or after the setup wizard: `docker compose -f docker/compose.yaml exec backend bench --site plain.localhost execute dockethand.checks.security.run`. It acts as stand-in users it creates and rolls back, skips the checks that need the demo data, and ends with a line such as `89 of 89 checks passed, 54 skipped (they need the demo data)`. Creating those users runs the site's own User hooks (Server Scripts, other apps' `doc_events`) before the rollback, so on a site of your own run it on a copy first.
+The site security check runs here too, before or after the setup wizard: `docker compose -f docker/compose.yaml exec backend bench --site plain.localhost execute dockethand.checks.security.run`. It acts as stand-in users it creates and rolls back, skips the checks that need the demo data, and ends with a line such as `96 of 96 checks passed, 54 skipped (they need the demo data)`. Creating those users runs the site's own User hooks (Server Scripts, other apps' `doc_events`) before the rollback, so on a site of your own run it on a copy first.
 
 Dockethand on the plain site uses the provider in its own Dockethand Settings (Gemini by default, with the same key and quota as the demo site). To ask questions without a model call, switch replay on for that site only (`bench --site plain.localhost dockethand-replay on`; it answers only the demo prompts) or set the provider to `scripted`.
 
