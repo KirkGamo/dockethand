@@ -22,6 +22,7 @@ from dockethand.agent.llm import (
 	Usage,
 )
 from dockethand.agent.loop import (
+	START_MARGIN_SECONDS,
 	ActionOutcome,
 	Limits,
 	PageContext,
@@ -477,11 +478,30 @@ def test_deadline_passing_while_streaming_is_a_timeout(h: Harness, make_llm: Cal
 
 
 def test_deadline_runs_from_when_the_turn_was_accepted(h: Harness) -> None:
-	llm = ScriptedClient([say("never")])
-	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=89))
+	llm = ScriptedClient([say("Hi")])
+	waited = 90 - START_MARGIN_SECONDS - 1
+	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=waited))
 	assert outcome.status == "completed"
 	assert len(llm.requests) == 1
-	assert llm.requests[0].timeout == 1.0
+	assert llm.requests[0].timeout == START_MARGIN_SECONDS + 1
+
+
+def test_a_job_that_starts_inside_the_margin_never_started(h: Harness) -> None:
+	"""With less than the margin left the model could not answer: the user is told the server was
+	busy, not to ask for less (#105)."""
+	llm = ScriptedClient([say("never")])
+	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=90 - START_MARGIN_SECONDS))
+	assert_failed(h, outcome, "not_started", True)
+	assert llm.requests == []
+
+
+def test_stop_pressed_while_the_turn_waited_ends_it_as_stopped(h: Harness) -> None:
+	h.store.stop_requested.add("turn_1")
+	llm = ScriptedClient([say("never")])
+	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=90))
+	assert_failed(h, outcome, "stopped", False)
+	assert llm.requests == []
+	assert h.types() == ["turn_failed"]
 
 
 def test_a_job_that_starts_after_the_deadline_never_started(h: Harness) -> None:
