@@ -684,7 +684,10 @@ def test_a_plain_site_refuses_in_batch_words(plain: types.ModuleType) -> None:
 	assert str(several).startswith("Several batches match 'HR2411'")
 	assert several.summary == "Found several batches matching HR2411"
 	untracked = _refusal(item="PF-24")
-	assert str(untracked).startswith("PF-24 is not tracked by batch: batch tracking is off for it")
+	assert str(untracked) == (
+		"PF-24 is not batch-tracked, so there is nothing to trace: batch tracking is off for it in ERPNext, "
+		"and nothing it was made from is batch-tracked. Tell the user so."
+	)
 	assert untracked.summary == "Could not trace item PF-24: not batch-tracked"
 	no_input = _refusal()
 	assert no_input.summary == "Could not trace: give one batch, work order, project or item"
@@ -693,3 +696,17 @@ def test_a_plain_site_refuses_in_batch_words(plain: types.ModuleType) -> None:
 	for error in (unknown, several, untracked, no_input, refused):
 		said = f"{error} {error.summary}"
 		assert trade_words(said.replace("heat, work_order", "")) == [], said
+
+
+def test_a_batch_with_only_a_certificate_field_of_its_own_keeps_batch_words(fake: types.ModuleType) -> None:
+	fake.tables = _plain(fake.tables)
+	for row in fake.tables["Batch"]:
+		row["mill_certificate"] = "CERT-1"
+	fake.get_meta = type(
+		"OnlyCertificate", (Meta,), {"has_field": lambda self, name: name not in ("mill", "steel_grade")}
+	)
+	result = _trace(heat=HEAT)
+	assert result.content["key_facts"][0] == "Batch HR24117 is 360UB45, made on 14 Jun."
+	assert result.summary == "Traced batch HR24117: 119.2 m in stock, used in 2 work orders"
+	assert "mill_certificate" not in result.content
+	assert trade_words(_said(result)) == [], _said(result)

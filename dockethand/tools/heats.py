@@ -146,12 +146,12 @@ def trace_heat(tool_input: TraceHeatInput, ctx: ToolContext) -> ToolResult:
 
 
 def site_words() -> tracing.Words:
-	"""How this site's answers name a batch: the demo's heat words where Batch carries its mill
-	certificate field (added by the demo seed), batch words anywhere else. The one switch for the
-	tool's wording."""
-	return (
-		tracing.HEAT_WORDS if frappe.get_meta("Batch").has_field("mill_certificate") else tracing.BATCH_WORDS
-	)
+	"""How this site's answers name a batch: the demo's heat words where Batch has all three fields
+	the demo seed adds (mill, certificate and grade), batch words anywhere else, including a site
+	with only one custom field of the same name. The one switch for the tool's wording."""
+	meta = frappe.get_meta("Batch")
+	demo = all(meta.has_field(name) for name in CERTIFICATE_FIELDS)
+	return tracing.HEAT_WORDS if demo else tracing.BATCH_WORDS
 
 
 def _say(words: tracing.Words, key: str, *values: Any) -> str:
@@ -524,10 +524,7 @@ def _from_item(text: str, today: date, left_out: LeftOut, words: tracing.Words) 
 		today,
 		left_out,
 		words,
-		refuse_if_none=(
-			f"{code} is not tracked by {words.one}: batch tracking is off for it in ERPNext, and nothing it "
-			f"was made from carries a {words.one}. Tell the user so."
-		),
+		refuse_if_none=words.untracked.format(code=code),
 	)
 
 

@@ -220,6 +220,8 @@ class Words:
 	# The certificate a batch carries, and its heading; None where batches carry none.
 	certificate: str | None
 	certificate_heading: str | None
+	# Why an item with nothing batch-tracked in it cannot be traced; {code} is the item.
+	untracked: str
 
 	def name(self, batch: str) -> str:
 		""" "Heat HR24117", "Batch B-0001"."""
@@ -237,6 +239,10 @@ HEAT_WORDS = Words(
 	tracked="steel tracked by heat",
 	certificate="mill certificate",
 	certificate_heading="Mill certificate",
+	untracked=(
+		"{code} is not tracked by heat: batch tracking is off for it in ERPNext, and nothing it was made "
+		"from carries a heat. Tell the user so."
+	),
 )
 BATCH_WORDS = Words(
 	one="batch",
@@ -246,6 +252,10 @@ BATCH_WORDS = Words(
 	tracked="batch-tracked stock",
 	certificate=None,
 	certificate_heading=None,
+	untracked=(
+		"{code} is not batch-tracked, so there is nothing to trace: batch tracking is off for it in "
+		"ERPNext, and nothing it was made from is batch-tracked. Tell the user so."
+	),
 )
 
 
