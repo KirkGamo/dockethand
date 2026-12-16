@@ -26,23 +26,21 @@ from dockethand.defaults import ANTHROPIC, GEMINI, OPENAI_COMPATIBLE, REPLAY_MOD
 from dockethand.settings import Config
 
 # Replies for the scripted provider when the site config names no script: one tool round for a
-# stock question, and a plain answer for anything else.
+# reorder question, and a plain answer for anything else. They name no record, so they fit any site.
 DEFAULT_SCRIPT: dict[str, Any] = {
 	"pause_ms": 120,
 	"scripts": [
 		{
-			"match": "310UB40",
+			"match": "reorder",
 			"turns": [
 				{
-					"chunks": ["Checking the stock levels now."],
-					"tool_calls": [
-						{"id": "call_stock_1", "name": "get_stock_levels", "input": {"item": "310UB40"}}
-					],
+					"chunks": ["Checking reorder levels now."],
+					"tool_calls": [{"id": "call_reorder_1", "name": "get_reorder_status", "input": {}}],
 				},
 				{
 					"chunks": [
-						"Here is the stock of 310UB40 by warehouse, ",
-						"from the stock levels above. ",
+						"Here is what is due for reordering, ",
+						"from the reorder levels above. ",
 						"This answer is scripted: Dockethand is in scripted mode and called no model.",
 					]
 				},
@@ -54,7 +52,7 @@ DEFAULT_SCRIPT: dict[str, Any] = {
 					"chunks": [
 						"Dockethand is in scripted mode, ",
 						"so it plays recorded replies and calls no model. ",
-						"Ask about 310UB40 to see a tool call.",
+						"Ask what needs reordering to see a tool call.",
 					]
 				}
 			]
