@@ -1,9 +1,11 @@
-"""Nothing the model or a plain site's users are given names the demo's records (issues #68 and #71).
+"""Nothing the model or a plain site's users are given names the demo's records (issues #68 and #71)
+or speaks the demo's trade: GST, steel, heats and mills (issue #97).
 
 The demo's names are read from `dockethand/demo/data/`, so these tests keep guarding as the data
 changes. Only the demo site's starter prompts may name them.
 """
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -19,7 +21,20 @@ from dockethand.starter_prompts import Needs, page_prompts, role_prompts, select
 from dockethand.tools.inputs import TOOL_DEFS
 from dockethand.tools.report_filters import REPORT_FILTERS, accepted_text
 
-SCRIPT_PATH = Path(__file__).resolve().parent.parent / "dockethand" / "demo" / "data" / "replay.json"
+APP = Path(__file__).resolve().parent.parent / "dockethand"
+SCRIPT_PATH = APP / "demo" / "data" / "replay.json"
+
+
+def _default_script() -> dict:
+	"""`dockethand.clients.DEFAULT_SCRIPT`, read from the source: the module imports Frappe."""
+	tree = ast.parse((APP / "clients.py").read_text(encoding="utf-8"))
+	for node in tree.body:
+		if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "DEFAULT_SCRIPT":
+			return ast.literal_eval(node.value)
+	raise AssertionError("DEFAULT_SCRIPT not found in dockethand/clients.py")
+
+
+DEFAULT_SCRIPT = _default_script()
 
 
 def _short(name: str) -> str:
@@ -166,3 +181,66 @@ def _model_texts() -> list[tuple[str, str]]:
 @pytest.mark.parametrize(("where", "text"), _model_texts(), ids=lambda value: str(value)[:40])
 def test_nothing_sent_to_the_model_names_a_demo_record(where: str, text: str) -> None:
 	assert _named(text) == [], where
+
+
+# The demo's trade. Tax is "tax" or the template's own name, and a batch is a batch. Tool and field
+# names (`trace_heat`, `heat`) are part of the tool contract and are not words a user reads.
+TRADE_WORDS = re.compile(r"(?<![\w-])(gst|steel|mills?|heats?)(?![\w-])", re.IGNORECASE)
+
+
+def _trade(text: str) -> list[str]:
+	return sorted({found.casefold() for found in TRADE_WORDS.findall(text)})
+
+
+def _descriptions(schema: object) -> list[str]:
+	"""Every description in a JSON schema, at any depth."""
+	if isinstance(schema, dict):
+		found = [schema["description"]] if isinstance(schema.get("description"), str) else []
+		return found + [text for value in schema.values() for text in _descriptions(value)]
+	if isinstance(schema, list):
+		return [text for value in schema for text in _descriptions(value)]
+	return []
+
+
+def _plain_texts() -> list[tuple[str, str]]:
+	texts = []
+	for tool in TOOL_DEFS:
+		texts.append((tool.name, tool.description))
+		texts.append((f"{tool.name} activity", tool.activity))
+		texts += [
+			(f"{tool.name} input", text) for text in _descriptions(tool.input_model.model_json_schema())
+		]
+	for script in DEFAULT_SCRIPT["scripts"]:
+		texts.append(("default script", json.dumps(script)))
+	for roles in ROLE_SETS:
+		texts += [("role prompt", text) for text in role_prompts(roles, demo=False, can_answer=anything)]
+		for doctype in PAGE_DOCTYPES:
+			texts += [
+				(f"{doctype} prompt", prompt["text"])
+				for prompt in select_prompts(
+					roles, {"view": "form", "doctype": doctype}, demo=False, can_answer=anything
+				)
+			]
+	return list(dict.fromkeys(texts))
+
+
+def test_the_trade_words_are_caught_as_words() -> None:
+	assert _trade("Prices and GST worked out. Where did this steel go? Heats from the mill.") == [
+		"gst",
+		"heats",
+		"mill",
+		"steel",
+	]
+	assert _trade("trace_heat takes heat_number and a Steel-Sections group") == []
+
+
+@pytest.mark.parametrize(("where", "text"), _plain_texts(), ids=lambda value: str(value)[:40])
+def test_a_plain_site_is_not_spoken_to_in_the_demos_trade(where: str, text: str) -> None:
+	assert _trade(text) == [], where
+
+
+def test_the_default_script_calls_a_tool_that_needs_no_record() -> None:
+	(call,) = DEFAULT_SCRIPT["scripts"][0]["turns"][0]["tool_calls"]
+	tool = next(tool for tool in TOOL_DEFS if tool.name == call["name"])
+	tool.input_model(**call["input"])
+	assert _named(json.dumps(DEFAULT_SCRIPT)) == []
