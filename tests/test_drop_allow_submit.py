@@ -94,9 +94,10 @@ def test_the_allowlist_offers_no_allow_submit_tick():
 	assert child["field_order"] == fieldnames
 
 
-def test_the_form_says_dockethand_only_prepares_drafts():
+def test_the_form_says_dockethand_never_submits_and_when_it_deletes():
 	settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
 	(section,) = [field for field in settings["fields"] if field["fieldname"] == "allowlist_section"]
-	assert (
-		"It only prepares drafts: it never submits, cancels or deletes a document." in section["description"]
+	assert section["description"].endswith(
+		"Dockethand never submits or cancels a document. It deletes only a record it created, and only "
+		"when you discard it unchanged."
 	)

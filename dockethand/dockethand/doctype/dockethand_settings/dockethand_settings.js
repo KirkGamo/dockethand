@@ -4,8 +4,8 @@
 // answer is drawn again at once and replaced when the new one arrives.
 
 const MISSING_PIECES = "dockethand.readiness.missing_pieces";
-// The block's text and links differ by colour alone (in the dark theme by hue only), so the links
-// carry Desk's underline class: Bootstrap's reboot draws links without one.
+// The block's text and links differ by colour alone (in the dark theme by hue only), and Desk draws
+// links without an underline, so the links carry Desk's underline class.
 const LINK_CLASS = 'class="text-underline"';
 
 frappe.ui.form.on("Dockethand Settings", {
