@@ -492,7 +492,7 @@ function two_place_order() {
 		assumptions: [
 			"Required by 12 Dec, from a 2-day lead time.",
 			7,
-			"GST from NZ GST 15% - TRS.",
+			"Tax from the company's default template, NZ GST 15% - TRS.",
 		],
 		notes: ["This order brings projected stock from -174 to 1,826."],
 		warnings: ["Pacific Fasteners Ltd has never supplied FB-50-6."],
@@ -541,7 +541,7 @@ test("the docket lists what was assumed, then notes and warnings, as text", () =
 	// Only strings are shown; anything else in the list is dropped.
 	assert.deepEqual(view.assumptions, [
 		"Required by 12 Dec, from a 2-day lead time.",
-		"GST from NZ GST 15% - TRS.",
+		"Tax from the company's default template, NZ GST 15% - TRS.",
 	]);
 	assert.deepEqual(view.notes, ["This order brings projected stock from -174 to 1,826."]);
 	assert.deepEqual(view.warnings, ["Pacific Fasteners Ltd has never supplied FB-50-6."]);

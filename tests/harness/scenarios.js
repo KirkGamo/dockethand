@@ -378,7 +378,7 @@
 			"Required by 12 Dec, from a 2-day lead time.",
 			"Rate $3.12 for FAS-M20-60 from Pacific Fasteners Ltd's price in the Standard Buying price list.",
 			"Delivered to Consumables Store - TRS, the item's default warehouse.",
-			"GST from the company's default template, NZ GST 15% - TRS.",
+			"Tax from the company's default template, NZ GST 15% - TRS.",
 			"Cost centre Fabrication - TRS, from the item defaults.",
 		],
 		notes: [
@@ -460,7 +460,7 @@
 			"Rate $11,950 for PF-18 from the Standard Selling price list, not a price of Coastal Developments Ltd's own.",
 			"Rate $650.00 for SVC-DELIVERY from the Standard Selling price list, not a price of Coastal Developments Ltd's own.",
 			"Valid for 30 days from today.",
-			"GST from the company's default template, NZ GST 15% - TRS.",
+			"Tax from the company's default template, NZ GST 15% - TRS.",
 		],
 		notes: [],
 		warnings: [],
