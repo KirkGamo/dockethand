@@ -85,6 +85,8 @@ The Gemini provider is the one this project runs every day, on the free tier. Th
 
 **The key.** Enter it in **API key**. Frappe stores it encrypted in the site's database, and every process reads it from there. You can instead leave the field blank and set `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in the environment, but then the variable must reach the web server process and every worker that runs questions (section 6), and survive restarts and regenerated supervisor files. The checklist and the panel see only the web process: a key set for the web process alone passes the checklist, and questions then fail in the worker.
 
+**Test the connection.** Save the form, then press **Test the connection** at the top. It makes one request to the provider with the saved settings and says what came back: the connection works, the key was not accepted, the model was not found, nothing was found at the base URL, the provider is limiting requests, or Dockethand couldn't reach it. The request asks the provider about the model and generates no text, so it uses no tokens. With `scripted`, or while replay mode is on, it makes no request and says that no model is called. It tests what is saved, not what is typed into the form; with unsaved changes it says so. The key and the provider's response are never shown; when the answer is that the provider could not be reached or answered in an unexpected way, the Error Log has an entry titled "Dockethand connection test" with the provider's explanation.
+
 **Limits.** All are on the form; the two most worth knowing:
 
 - **Seconds per answer**, 90 by default. The time limit for one answer, counted from when the question was accepted, so time spent waiting for a worker counts too.
@@ -146,7 +148,7 @@ Under supervisor or systemd every worker names its queues, so declare the queue 
 
 ## 7. Check that it works
 
-1. As a System Manager, open Dockethand Settings: the checklist at the top should be gone.
+1. As a System Manager, open Dockethand Settings: the checklist at the top should be gone. Press **Test the connection**: it should say the connection works.
 2. Sign in as a user who holds the Dockethand User role and the ERPNext roles for some of the record types on the allowlist, or reload Desk if they are already signed in.
 3. Open the panel: **Dockethand** in the sidebar, beside Search, or the Dockethand button in the dock when the dock is pinned, or `Ctrl+J` on any page (`Cmd+J` on a Mac). `/desk/dockethand` opens a full page with the user's conversations.
 4. Click one of the suggested questions in the empty panel, or ask one that works on any site, such as "Which work orders are in progress?", "Which purchase orders are late?" or "Which sales orders are still to be delivered?". The panel suggests only questions the user's permissions and the allowlists let Dockethand answer.
@@ -179,7 +181,7 @@ Dockethand can serve its twelve read tools to other AI assistants over the Model
 
 **The model provider refuses.**
 
-- "Dockethand can't use the model because it isn't set up. An administrator needs to set the model key in Dockethand Settings." The provider rejected the key, or does not know the model name. The Error Log has an entry titled "Dockethand could not use the model for turn …" with the provider's status and message (never the key). Check the key, the model name, and for an environment variable that the worker has it.
+- "Dockethand can't use the model because it isn't set up. An administrator needs to set the model key in Dockethand Settings." Either no key is set, or the provider rejected the key or does not know the model name. Users see the same message for all of these. A System Manager who opens Dockethand Settings sees which it was: after a refusal the checklist has a line such as "The last question was refused by the provider: the key was not accepted." or "…: the model gemini-x was not found.", with a link to the field to fix. For an `openai_compatible` server it may say instead that nothing was found at the base URL for the model, which usually means the base URL is wrong (it should end where the server's `/chat/completions` and `/models` begin, often `/v1`). The line goes away once a later question is answered, or as soon as the provider, model, base URL or key is changed; press **Test the connection** to check the change at once. The Error Log has an entry titled "Dockethand could not use the model for turn …" with the provider's status and message (never the key). If the key is in an environment variable, check that the worker has it: the button and the checklist run in the web process, questions in the worker.
 - "The model's usage limit was reached. Try again in a minute." or "Today's free usage limit for the model is used up. …" The provider's rate limit or daily quota. Wait, choose another model, or move to a paid tier.
 - "Dockethand couldn't reach the model. Try again in a moment." The provider timed out or returned a server error, or the worker cannot reach it over the network.
 
