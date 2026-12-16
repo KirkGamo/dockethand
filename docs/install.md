@@ -109,7 +109,7 @@ The **What Dockethand may read and create** section of Dockethand Settings narro
 - **Record types.** Dockethand reads only the record types listed here. Install adds 27 that an ERP assistant commonly needs, among them Item, Bin, Warehouse, BOM, Work Order, Purchase Order, Sales Order, Sales Invoice, Customer, Supplier, Project and Task. Add a row to allow another record type, or delete a row to stop Dockethand reading it. Communication and Email Queue are never allowed, even if listed.
 - **Reports.** Dockethand runs only the reports listed here. Install adds Accounts Receivable, Accounts Payable, Stock Balance, Stock Projected Qty, BOM Stock Analysis, Purchase Order Analysis and Sales Order Analysis.
 
-Writes are off after install. To let Dockethand prepare a document of a type, tick **Allow create** on its row; to let it change a draft it prepared earlier, tick **Allow update** as well. **Allow submit** has no effect: Dockethand never submits, cancels or deletes anything.
+Writes are off after install. To let Dockethand prepare a document of a type, tick **Allow create** on its row; to let it change a draft it prepared earlier, tick **Allow update** as well. There is no submit setting: Dockethand only prepares drafts and never submits, cancels or deletes anything.
 
 Dockethand can prepare five types: Purchase Order, Quotation and Material Request, saved as drafts, and Task and Comment, saved as ordinary records. To let it add comments, add a row for Comment and tick Allow create; a Comment row lets Dockethand add comments but not read them. It can change only drafts of the first three that it prepared itself.
 

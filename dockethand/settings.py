@@ -37,7 +37,6 @@ class AllowedDocType:
 	doctype: str
 	allow_create: bool = False
 	allow_update: bool = False
-	allow_submit: bool = False
 
 
 @dataclass(frozen=True)
@@ -134,7 +133,7 @@ def load_config() -> Config:
 		action_expiry_minutes=_int(doc.action_expiry_minutes, 30),
 		allowed_doctypes={
 			row.document_type: AllowedDocType(
-				row.document_type, bool(row.allow_create), bool(row.allow_update), bool(row.allow_submit)
+				row.document_type, bool(row.allow_create), bool(row.allow_update)
 			)
 			for row in doc.allowed_doctypes
 			if row.document_type and row.document_type not in NEVER_ALLOWED
