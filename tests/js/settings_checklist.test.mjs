@@ -94,11 +94,21 @@ test("missing pieces are listed in the form's yellow intro, each with where to f
 	assert.match(html, /No API key is set for Gemini\. Enter one in API key below\./);
 	assert.match(
 		html,
-		/<a href="\/desk\/dockethand-settings" data-field="api_key">Go to API key<\/a>/
+		/<a href="\/desk\/dockethand-settings" data-field="api_key" class="text-underline">Go to API key<\/a>/
 	);
-	assert.match(html, /<a href="\/desk\/user">Open the user list<\/a>/);
+	assert.match(html, /<a href="\/desk\/user" class="text-underline">Open the user list<\/a>/);
 	assert.doesNotMatch(html, /href="#"/);
 	assert.equal((html.match(/<li>/g) || []).length, 2);
+});
+
+test("every link is underlined, so it is not told from the text by colour alone", async () => {
+	const { events } = load([Promise.resolve({ message: PIECES })]);
+	const frm = fake_form();
+	events.refresh(frm);
+	await settle();
+	const links = frm.shown().match(/<a [^>]*>/g) || [];
+	assert.equal(links.length, 2);
+	for (const link of links) assert.match(link, / class="text-underline"/);
 });
 
 test("a field link scrolls to its field and is kept from Desk's router", async () => {

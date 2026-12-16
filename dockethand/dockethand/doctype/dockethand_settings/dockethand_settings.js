@@ -4,6 +4,9 @@
 // answer is drawn again at once and replaced when the new one arrives.
 
 const MISSING_PIECES = "dockethand.readiness.missing_pieces";
+// The block's text and links differ by colour alone (in the dark theme by hue only), so the links
+// carry Desk's underline class: Bootstrap's reboot draws links without one.
+const LINK_CLASS = 'class="text-underline"';
 
 frappe.ui.form.on("Dockethand Settings", {
 	refresh(frm) {
@@ -53,12 +56,12 @@ function checklist_html(frm, pieces) {
 			const fix = piece.fix || {};
 			let link = "";
 			if (fix.field) {
-				link = `<a href="${escape(here)}" data-field="${escape(fix.field)}">${escape(
+				link = `<a href="${escape(here)}" data-field="${escape(fix.field)}" ${LINK_CLASS}>${escape(
 					fix.label
 				)}</a>`;
 			} else if (fix.doctype) {
 				const href = `/desk/${frappe.router.slug(fix.doctype)}`;
-				link = `<a href="${escape(href)}">${escape(fix.label)}</a>`;
+				link = `<a href="${escape(href)}" ${LINK_CLASS}>${escape(fix.label)}</a>`;
 			}
 			return `<li>${escape(piece.message)} ${link}</li>`;
 		})
