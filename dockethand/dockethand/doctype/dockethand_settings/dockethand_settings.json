@@ -268,7 +268,7 @@
    "precision": "4"
   },
   {
-   "description": "Dockethand reads only these record types and reports, and only what each user's own roles allow. It drafts only record types marked Allow create, and never more than purchase orders, quotations, material requests, tasks and comments.",
+   "description": "Dockethand reads only these record types and reports, and only what each user's own roles allow. It drafts only record types marked Allow create, and never more than purchase orders, quotations, material requests, tasks and comments. Dockethand never submits or cancels a document. It deletes only a record it created, and only when you discard it unchanged.",
    "fieldname": "allowlist_section",
    "fieldtype": "Section Break",
    "label": "What Dockethand may read and create"
@@ -289,7 +289,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-18 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Dockethand",
  "name": "Dockethand Settings",

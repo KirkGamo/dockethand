@@ -19,6 +19,13 @@ fail() {
 	echo "::error::$*"
 	failed=1
 }
+# Whether the allowlist table still has the column of the Allow submit tick, which releases up to
+# 0.4.1 had and dockethand.patches.drop_allow_submit drops. A failed bench call stops the script.
+has_allow_submit_column() {
+	local columns
+	columns=$(bench --site "$site" execute frappe.db.describe --args '["Dockethand Allowed DocType"]')
+	grep -q '"allow_submit"' <<<"$columns"
+}
 
 echo "::group::Get Dockethand $from and install it"
 configure_bench
@@ -28,6 +35,7 @@ new_erpnext_site "$site"
 bench --site "$site" install-app dockethand
 installed=$(git -C apps/dockethand describe --tags)
 [ "$installed" = "$from" ] || { echo "::error::Installed $installed, not $from"; exit 1; }
+has_allow_submit_column || { echo "::error::$from has no allow_submit column to drop"; exit 1; }
 
 stage "Change the settings as an administrator would"
 facts lifecycle_facts.py customise "$site"
@@ -45,6 +53,11 @@ bench build --app dockethand
 bench --site "$site" migrate
 [ "$(git -C apps/dockethand rev-parse HEAD)" = "$(git -C "$checkout" rev-parse HEAD)" ] \
 	|| { echo "::error::apps/dockethand is not at the commit under test"; exit 1; }
+
+stage "The upgrade dropped the allow_submit column"
+if has_allow_submit_column; then
+	fail "Dockethand Allowed DocType still has the allow_submit column"
+fi
 
 stage "Migrate a second time"
 facts lifecycle_facts.py fingerprint "$site" >/tmp/after-upgrade.json
