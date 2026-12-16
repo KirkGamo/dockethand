@@ -73,6 +73,8 @@ function make_turn(fields) {
 		// The server says no worker has picked the turn up yet, and when its time runs out (ms).
 		waiting: false,
 		deadline: null,
+		// When the panel last asked the server about this turn while it waited (deadline checks).
+		deadline_checked_at: null,
 		stop_requested: false,
 		// stop_turn has been sent for this turn.
 		stop_sent: false,
@@ -144,6 +146,8 @@ export function start_retry(state, turn, { client_ref, now }) {
 		last_event_at: now,
 		waiting: false,
 		deadline: null,
+		// When the panel last asked the server about this turn while it waited (deadline checks).
+		deadline_checked_at: null,
 		stop_requested: false,
 		stop_sent: false,
 	});
@@ -422,9 +426,15 @@ export function apply_event(state, event, now) {
 // ---------------------------------------------------------------------------------------------
 // Recovery
 
-export function begin_sync(state) {
+// `now`, when given, is when the request goes out: a waiting turn's deadline check counts from it,
+// whether the answer arrives or not.
+export function begin_sync(state, now = null) {
 	state.syncing = true;
 	state.buffer = [];
+	if (now === null) return;
+	for (const turn of state.turns) {
+		if (turn.status === "running" && turn.waiting) turn.deadline_checked_at = now;
+	}
 }
 
 function replay(state, now) {
@@ -594,11 +604,13 @@ export function needs_resync(state, now) {
 		const quiet = silence(turn, now);
 		if (turn.status !== "running" || quiet === null) return false;
 		if (quiet >= RESYNC_AFTER_MS) return true;
+		if (!turn.waiting || turn.deadline === null) return false;
+		if (now + (state.clock_offset || 0) < turn.deadline) return false;
+		// Spaced from the last load and from the last request, answered or not.
+		const checked = turn.deadline_checked_at;
 		return (
-			turn.waiting &&
-			turn.deadline !== null &&
-			now + (state.clock_offset || 0) >= turn.deadline &&
-			quiet >= DEADLINE_RECHECK_MS
+			quiet >= DEADLINE_RECHECK_MS &&
+			(checked === null || now - checked >= DEADLINE_RECHECK_MS)
 		);
 	});
 }

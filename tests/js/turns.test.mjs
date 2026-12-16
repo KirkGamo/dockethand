@@ -912,6 +912,20 @@ test("past the deadline a turn the server still calls waiting is asked about at 
 	assert.equal(turns.needs_resync(state, 51000 + turns.DEADLINE_RECHECK_MS), true);
 });
 
+test("a deadline check that fails still waits 2 seconds before the next one", () => {
+	const state = turns.make_state();
+	state.session = S;
+	turns.begin_sync(state);
+	turns.load_session(state, waiting_payload(40000, 50000), 40000);
+	assert.equal(turns.needs_resync(state, 50000), true);
+	// The request goes out and fails: nothing reset the turn's clock.
+	turns.begin_sync(state, 50000);
+	turns.end_sync_failed(state, 50100);
+	assert.equal(turns.needs_resync(state, 51000), false);
+	assert.equal(turns.needs_resync(state, 50000 + turns.DEADLINE_RECHECK_MS - 1), false);
+	assert.equal(turns.needs_resync(state, 50000 + turns.DEADLINE_RECHECK_MS), true);
+});
+
 test("a running turn that started has no deadline check and is not waiting", () => {
 	const state = turns.make_state();
 	state.session = S;

@@ -49,7 +49,7 @@ export function make_client(deps) {
 		if (state.syncing) return syncing || Promise.resolve();
 		const session = state.session;
 		const mine = generation;
-		turns.begin_sync(state);
+		turns.begin_sync(state, now());
 		const done = call("get_session", { session }, "GET").then(
 			(payload) => {
 				// The panel switched to another conversation, which has its own reload.
