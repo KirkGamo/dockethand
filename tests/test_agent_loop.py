@@ -29,6 +29,7 @@ from dockethand.agent.loop import (
 	build_context_block,
 	clean_value,
 	run_turn,
+	start_margin,
 )
 from dockethand.agent.prompts import build_system_prompt
 from dockethand.agent.tooling import (
@@ -491,6 +492,34 @@ def test_a_job_that_starts_inside_the_margin_never_started(h: Harness) -> None:
 	busy, not to ask for less (#105)."""
 	llm = ScriptedClient([say("never")])
 	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=90 - START_MARGIN_SECONDS))
+	assert_failed(h, outcome, "not_started", True)
+	assert llm.requests == []
+
+
+def test_a_short_limit_on_an_idle_worker_still_runs_the_model(h: Harness) -> None:
+	"""A 3 second limit is below the 5 second margin: the margin shrinks with it, so a job that
+	starts at once still asks the model."""
+	llm = ScriptedClient([say("Hi")])
+	outcome = h.run(
+		llm, limits=Limits(turn_timeout_seconds=3), started_at=h.clock.now - timedelta(seconds=0.1)
+	)
+	assert outcome.status == "completed"
+	assert len(llm.requests) == 1
+
+
+def test_the_start_margin_is_5_seconds_or_a_tenth_of_a_short_limit() -> None:
+	assert start_margin(Limits(turn_timeout_seconds=90)) == timedelta(seconds=5)
+	assert start_margin(Limits(turn_timeout_seconds=50)) == timedelta(seconds=5)
+	assert start_margin(Limits(turn_timeout_seconds=20)) == timedelta(seconds=2)
+	assert start_margin(Limits(turn_timeout_seconds=3)) == timedelta(seconds=0.3)
+	assert start_margin(Limits(turn_timeout_seconds=1)) == timedelta(seconds=0.1)
+
+
+def test_a_short_limit_job_inside_its_margin_never_started(h: Harness) -> None:
+	llm = ScriptedClient([say("never")])
+	outcome = h.run(
+		llm, limits=Limits(turn_timeout_seconds=3), started_at=h.clock.now - timedelta(seconds=2.7)
+	)
 	assert_failed(h, outcome, "not_started", True)
 	assert llm.requests == []
 

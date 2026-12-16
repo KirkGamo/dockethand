@@ -68,9 +68,12 @@ FAILURE_CODES: Final = frozenset(
 	}
 )
 RETRYABLE: Final = frozenset({MODEL_UNREACHABLE, RATE_LIMITED, INTERNAL, NOT_STARTED})
-# A job that begins with less of the turn's time left than this could not answer anything: the turn
-# waited out its time in the queue, and saying "ask for less" would be the wrong advice.
+# A job that begins with less of the turn's time left than its start margin could not answer
+# anything: the turn waited out its time in the queue, and saying "ask for less" would be the wrong
+# advice. The margin is this many seconds, or this fraction of the turn's limit when that is smaller,
+# so a short limit on an idle worker still gets its try.
 START_MARGIN_SECONDS: Final = 5.0
+START_MARGIN_FRACTION: Final = 0.1
 # A rate limit lifting this far ahead is a used-up daily quota, which pressing Retry will not fix.
 LONG_RATE_LIMIT_SECONDS: Final = 3600.0
 
@@ -242,7 +245,7 @@ def run_turn(
 	"""Run one turn to its end and report how it ended. Never raises for a failure of the turn itself.
 
 	`started_at` is when the turn was accepted; the deadline runs from it, not from when this job began.
-	A job that begins within `START_MARGIN_SECONDS` of the deadline, or after it, has waited out the
+	A job that begins within its start margin of the deadline, or after it, has waited out the
 	turn in the queue: the turn ends at once, with nothing stored or sent to the model, as `stopped`
 	if the user pressed Stop while it waited and as `not_started` otherwise.
 	`previous_turn` is the failure code of the session's latest turn when it did not complete and this
@@ -320,7 +323,7 @@ class _Turn:
 		self.retry_after: float | None = None
 
 	def run(self) -> TurnOutcome:
-		if self.clock() >= self.deadline - timedelta(seconds=START_MARGIN_SECONDS):
+		if self.clock() >= self.deadline - start_margin(self.limits):
 			return self._finish(STOPPED if self._stop_requested_quietly() else NOT_STARTED)
 		code: str | None
 		try:
@@ -603,6 +606,11 @@ class _Turn:
 		except Exception:
 			self._log(f"Dockethand could not report the end of turn {self.turn_id}", traceback.format_exc())
 		return result
+
+
+def start_margin(limits: Limits) -> timedelta:
+	"""How much of the turn's time a job must still have when it begins to be worth starting."""
+	return timedelta(seconds=min(START_MARGIN_SECONDS, limits.turn_timeout_seconds * START_MARGIN_FRACTION))
 
 
 def _long_wait(retry_after: float | None) -> bool:
