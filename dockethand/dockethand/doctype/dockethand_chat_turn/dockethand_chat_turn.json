@@ -16,6 +16,8 @@
   "retryable",
   "error_code",
   "error_message",
+  "setup_problem",
+  "setup_fingerprint",
   "last_seq",
   "text_section",
   "user_text",
@@ -113,6 +115,26 @@
    "fieldtype": "Code",
    "label": "Error message",
    "ignore_xss_filter": 1
+  },
+  {
+   "description": "For a turn that ended because Dockethand is not set up: no key, a key the provider did not accept, a model it did not find, or nothing found at the base URL. Only System Managers see it; the user reads the same message in every case.",
+   "fieldname": "setup_problem",
+   "fieldtype": "Select",
+   "label": "Set-up problem",
+   "options": "\nno_key\nkey_rejected\nmodel_not_found\naddress_not_found",
+   "permlevel": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "A keyed hash of the provider, model, base URL and key a refused turn used, so the settings checklist can tell whether they have changed since. It reveals nothing of the key.",
+   "fieldname": "setup_fingerprint",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Settings fingerprint",
+   "length": 32,
+   "permlevel": 1,
+   "read_only": 1
   },
   {
    "fieldname": "last_seq",
@@ -221,7 +243,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 12:00:00.000000",
+ "modified": "2026-12-19 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Dockethand",
  "name": "Dockethand Chat Turn",
@@ -237,6 +259,11 @@
    "read": 1,
    "report": 1,
    "role": "Dockethand User"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager"
   }
  ],
  "row_format": "Dynamic",
