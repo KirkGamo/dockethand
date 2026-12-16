@@ -51,7 +51,8 @@ def run_turn_job(
 	)
 	if not row or not session_row or row.status != "Running" or session_row.running_turn != turn:
 		return
-	_record_job_start(turn)
+	if not _record_job_start(turn):
+		return
 
 	config = load_config()
 	live = TurnLive(
@@ -90,23 +91,26 @@ def run_turn_job(
 	)
 
 
-def _record_job_start(turn: str) -> None:
-	"""Mark the turn as picked up by a worker, so the panel stops saying it waits for one.
+def _record_job_start(turn: str) -> bool:
+	"""Mark the turn as picked up by a worker, so the panel stops saying it waits for one. Returns
+	False, writing nothing, when the turn is no longer running: the job must then not start it.
 
-	Committed at once: `get_session` reads it from another process while this job runs. Recorded on the
-	turn rather than read from RQ, because RQ forgets a job soon after it ends and knows nothing of a
-	job lost with its queue (docs/contracts.md section 5.1).
+	Decided under the turn's row lock, which `send_message` also takes before it closes a waiting
+	turn, so the two cannot both win: either the close comes first and is seen here, or the start is
+	committed first and `send_message` sees it. Committed at once: `get_session` reads it from another
+	process while this job runs. Recorded on the turn rather than read from RQ, because RQ forgets a
+	job soon after it ends and knows nothing of a job lost with its queue (docs/contracts.md section
+	5.1).
 	"""
+	status = frappe.db.get_value(TURN, turn, "status", for_update=True)
+	if status != "Running":
+		# Ends the transaction, releasing the lock.
+		frappe.db.commit()
+		return False
 	with store_writes():
-		# Only while the turn is still running: `send_message` may have closed it since it was read.
-		frappe.db.set_value(
-			TURN,
-			{"name": turn, "status": "Running"},
-			"job_started_at",
-			to_db(utcnow()),
-			update_modified=False,
-		)
+		frappe.db.set_value(TURN, turn, "job_started_at", to_db(utcnow()), update_modified=False)
 	frappe.db.commit()
+	return True
 
 
 def _fail_before_start(store: FrappeStore, emit: Emitter, turn: str, session: str, detail: str) -> None:

@@ -16,12 +16,19 @@ SESSION = "ses_bbbbbbbbbbbbbbbb"
 
 
 class JobDb:
-	def __init__(self, log: list[Any], status: str, running_turn: str) -> None:
+	def __init__(
+		self, log: list[Any], status: str, running_turn: str, locked_status: str | None = None
+	) -> None:
 		self.log = log
 		self.status = status
 		self.running_turn = running_turn
+		# The status the locking read finds, when the turn was closed after the first read.
+		self.locked_status = locked_status or status
 
 	def get_value(self, doctype: str, name: Any, fields: Any = None, **kwargs: Any) -> Any:
+		if kwargs.get("for_update"):
+			self.log.append(("locked_read", doctype, name, fields))
+			return self.locked_status
 		if doctype == "Dockethand Chat Turn":
 			return types.SimpleNamespace(
 				status=self.status,
@@ -66,14 +73,20 @@ def jobs(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[An
 def test_the_start_is_recorded_and_committed_before_the_loop_runs(jobs: Any) -> None:
 	jobs.frappe.db = JobDb(jobs.log, "Running", TURN)
 	jobs.run_turn_job(session=SESSION, turn=TURN)
-	assert [entry[0] for entry in jobs.log] == ["set_value", "commit", "run_turn"]
-	_, args, kwargs = jobs.log[0]
-	doctype, filters, field = args[:3]
-	assert doctype == "Dockethand Chat Turn"
-	# Written only while the turn is still running, in case it was closed since it was read.
-	assert filters == {"name": TURN, "status": "Running"}
-	assert field == "job_started_at"
+	assert [entry[0] for entry in jobs.log] == ["locked_read", "set_value", "commit", "run_turn"]
+	# The status is read under the turn's row lock, which send_message takes too.
+	assert jobs.log[0][1:] == ("Dockethand Chat Turn", TURN, "status")
+	_, args, kwargs = jobs.log[1]
+	assert args[:3] == ("Dockethand Chat Turn", TURN, "job_started_at")
 	assert kwargs == {"update_modified": False}
+
+
+def test_a_turn_closed_after_the_first_read_is_not_started(jobs: Any) -> None:
+	"""send_message closed it between the job's first read and its locking read: nothing is written,
+	the lock is released, and the loop never runs."""
+	jobs.frappe.db = JobDb(jobs.log, "Running", TURN, locked_status="Failed")
+	jobs.run_turn_job(session=SESSION, turn=TURN)
+	assert [entry[0] for entry in jobs.log] == ["locked_read", "commit"]
 
 
 @pytest.mark.parametrize(
