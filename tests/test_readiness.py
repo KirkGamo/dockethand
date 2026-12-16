@@ -198,11 +198,20 @@ def _site(
 	replay: bool = False,
 	holders: tuple[str, ...] = ("kiri@example.com",),
 	enabled_users: int | None = None,
+	refused: dict | None = None,
+	answered_since: tuple[str, ...] = (),
 ) -> dict:
+	"""`refused` is the latest turn the provider refused, as `get_all` would return it, and
+	`answered_since` the turns a model has answered after it."""
 	frappe = sys.modules["frappe"]
-	seen: dict = {}
+	seen: dict = {"turns": []}
 
-	def get_all(doctype: str, filters: dict, pluck: str, distinct: bool) -> list[str]:
+	def get_all(doctype: str, filters: dict, **kwargs) -> list:
+		if doctype == "Dockethand Chat Turn":
+			seen["turns"].append((filters, kwargs))
+			if "setup_problem" in filters:
+				return [types.SimpleNamespace(**refused)] if refused else []
+			return list(answered_since)
 		seen["has_role"] = (doctype, filters)
 		return list(holders)
 
@@ -215,7 +224,26 @@ def _site(
 	frappe.get_single = lambda doctype: types.SimpleNamespace(model=model)
 	monkeypatch.setattr(module, "load_config", lambda: config)
 	monkeypatch.setattr(module, "replay_on", lambda: replay)
+	monkeypatch.setattr(module, "setup_fingerprint", fingerprint)
 	return seen
+
+
+def fingerprint(provider: str, model: str, base_url: str, api_key: str) -> str:
+	"""Stands in for the keyed hash: it changes when any of the four does."""
+	return f"{provider}|{model}|{base_url}|{len(api_key)}"
+
+
+REFUSED_AT = "2026-12-16 09:00:00"
+
+
+def refused_turn(problem: str, **settings: str) -> dict:
+	values = {"provider": "gemini", "model": "gemini-3.5-flash-lite", "base_url": "", "api_key": KEY}
+	values.update(settings)
+	return {
+		"setup_problem": problem,
+		"setup_fingerprint": fingerprint(**values),
+		"ended_at": REFUSED_AT,
+	}
 
 
 def test_the_facts_say_only_whether_a_key_is_present(
@@ -339,3 +367,121 @@ def test_administrator_and_system_managers_may_see_it(
 	for user in ("Administrator", "admin@example.com"):
 		frappe.session.user = user
 		assert [piece["code"] for piece in readiness.missing_pieces()] == ["disabled"]
+
+
+# The line about the provider refusing the last question
+
+
+@pytest.mark.parametrize(
+	("problem", "message", "fix"),
+	[
+		(
+			"key_rejected",
+			"The last question was refused by the provider: the key was not accepted.",
+			{"label": "Go to API key", "field": "api_key"},
+		),
+		(
+			"model_not_found",
+			"The last question was refused by the provider: the model gemini-3.5-flash-lite was not found.",
+			{"label": "Go to Model", "field": "model"},
+		),
+	],
+)
+def test_a_refusal_is_one_line_with_where_to_fix_it(
+	readiness: types.ModuleType, problem: str, message: str, fix: dict
+) -> None:
+	[piece] = readiness.missing(ready(readiness, refusal=problem))
+	assert piece == {"code": problem, "message": message, "fix": fix}
+
+
+def test_an_address_not_found_names_the_base_url(readiness: types.ModuleType) -> None:
+	facts = ready(
+		readiness,
+		provider="openai_compatible",
+		model="llama-4",
+		has_base_url=True,
+		base_url="http://ollama:11434/v1",
+		refusal="address_not_found",
+	)
+	[piece] = readiness.missing(facts)
+	assert piece == {
+		"code": "address_not_found",
+		"message": "The last question was refused by the provider: nothing was found at "
+		"http://ollama:11434/v1 for the model llama-4.",
+		"fix": {"label": "Go to Base URL", "field": "base_url"},
+	}
+
+
+def test_no_refusal_line_while_replay_or_scripted_answers(readiness: types.ModuleType) -> None:
+	assert codes(readiness, refusal="key_rejected", replay=True) == []
+	assert codes(readiness, refusal="key_rejected", provider="scripted", model="scripted") == []
+
+
+def test_the_refusal_line_follows_the_other_provider_pieces(readiness: types.ModuleType) -> None:
+	assert codes(readiness, enabled=False, refusal="model_not_found", users=0) == [
+		"disabled",
+		"model_not_found",
+		"no_users",
+	]
+
+
+@pytest.mark.parametrize("problem", ["key_rejected", "model_not_found", "address_not_found"])
+def test_a_refused_turn_with_the_same_settings_shows_the_line(
+	readiness: types.ModuleType, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+	seen = _site(monkeypatch, readiness, _config(readiness), refused=refused_turn(problem))
+	assert [piece["code"] for piece in readiness.missing_pieces()] == [problem]
+	(latest, latest_args), (later, _) = seen["turns"]
+	assert latest == {"setup_problem": ["in", ["address_not_found", "key_rejected", "model_not_found"]]}
+	assert latest_args["order_by"] == "ended_at desc" and latest_args["limit"] == 1
+	assert later == {"status": "Completed", "answered_by": "Model", "ended_at": [">", REFUSED_AT]}
+	assert KEY not in json.dumps(readiness.missing_pieces())
+
+
+def test_the_line_goes_once_a_model_answers_a_later_question(
+	readiness: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	_site(
+		monkeypatch,
+		readiness,
+		_config(readiness),
+		refused=refused_turn("key_rejected"),
+		answered_since=("turn_later",),
+	)
+	assert readiness.missing_pieces() == []
+
+
+@pytest.mark.parametrize(
+	"changed",
+	[
+		{"settings_provider": "anthropic"},
+		{"base_url": "https://proxy.example.com/v1beta/openai/"},
+		{"api_key": "a-new-and-longer-key-value"},
+	],
+)
+def test_the_line_goes_once_the_provider_base_url_or_key_changes(
+	readiness: types.ModuleType, monkeypatch: pytest.MonkeyPatch, changed: dict
+) -> None:
+	_site(monkeypatch, readiness, _config(readiness, **changed), refused=refused_turn("key_rejected"))
+	assert "key_rejected" not in [piece["code"] for piece in readiness.missing_pieces()]
+
+
+def test_the_line_goes_once_the_model_changes(
+	readiness: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	_site(
+		monkeypatch,
+		readiness,
+		_config(readiness),
+		model="gemini-3.1-flash-lite",
+		refused=refused_turn("model_not_found"),
+	)
+	assert readiness.missing_pieces() == []
+
+
+def test_no_refused_turn_means_no_line_and_one_query(
+	readiness: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	seen = _site(monkeypatch, readiness, _config(readiness))
+	assert readiness.gather().refusal is None
+	assert len(seen["turns"]) == 1

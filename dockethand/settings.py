@@ -1,5 +1,7 @@
 """Dockethand Settings as the rest of the app reads it (docs/contracts.md section 6)."""
 
+import hashlib
+import hmac
 import os
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -102,6 +104,18 @@ def replay_on() -> bool:
 	from frappe.config import get_site_config
 
 	return bool(get_site_config().get(REPLAY_KEY))
+
+
+def setup_fingerprint(provider: str, model: str, base_url: str, api_key: str) -> str:
+	"""A short keyed hash of what decides whether a provider takes a request: provider, model, base
+	URL and key. A turn the provider refused keeps it, so the settings checklist can tell whether any of
+	them changed since. Keyed with the site's encryption key and cut short, so it gives nothing of the
+	key away, even to someone who can read it and guess keys."""
+	from frappe.utils.password import get_encryption_key
+
+	secret = get_encryption_key().encode("utf-8")
+	data = "\x1f".join((provider, model, base_url, api_key)).encode("utf-8")
+	return hmac.new(secret, data, hashlib.sha256).hexdigest()[:32]
 
 
 def load_config() -> Config:

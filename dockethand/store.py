@@ -15,7 +15,7 @@ from dockethand import cost
 from dockethand.access import store_writes
 from dockethand.agent import actions
 from dockethand.agent.events import iso_utc
-from dockethand.agent.llm import Message
+from dockethand.agent.llm import PROVIDER_REFUSALS, Message
 from dockethand.agent.loop import ActionOutcome, MessageMeta, ToolLogEntry, TurnResult
 from dockethand.codec import decode_message, dumps, encode_message, loads
 from dockethand.failures import failure_message
@@ -217,8 +217,11 @@ def _outcome_line(row: Any) -> str:
 
 
 class FrappeStore:
-	def __init__(self, live: TurnLive) -> None:
+	def __init__(self, live: TurnLive, fingerprint: str = "") -> None:
 		self.live = live
+		# `settings.setup_fingerprint` of the settings the turn ran with, kept on a turn the provider
+		# refused so the settings checklist can tell when they change.
+		self.fingerprint = fingerprint
 
 	def load_history(self, session_id: str) -> list[Message]:
 		turns = completed_turns(session_id)
@@ -308,6 +311,8 @@ class FrappeStore:
 				"estimated_cost": cost.estimate(usage, rates, row.answered_by or cost.MODEL),
 				"cost_currency": rates.currency,
 				"duration_ms": cost.duration_ms(from_db(row.started_at), result.ended_at),
+				"setup_problem": result.setup_problem,
+				"setup_fingerprint": self.fingerprint if result.setup_problem in PROVIDER_REFUSALS else None,
 				# The terminal event goes out next, with the following number.
 				"last_seq": self.live.snapshot["last_seq"] + 1,
 			},

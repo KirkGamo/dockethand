@@ -15,7 +15,7 @@ from dockethand.codec import loads
 from dockethand.context import user_context
 from dockethand.failures import failure_message
 from dockethand.realtime import CACHE_GRACE_SECONDS, Emitter, TurnLive
-from dockethand.settings import load_config
+from dockethand.settings import load_config, setup_fingerprint
 from dockethand.store import SESSION, TURN, FrappeStore
 from dockethand.times import from_db, to_db, utcnow
 from dockethand.tools.registry import get_registry
@@ -61,11 +61,14 @@ def run_turn_job(
 		user=row.user,
 		ttl=config.limits.turn_timeout_seconds + CACHE_GRACE_SECONDS,
 	)
+	provider = provider or session_row.provider
+	model = model or session_row.model
 	store = FrappeStore(live)
 	emit = Emitter(live)
 	try:
+		store.fingerprint = setup_fingerprint(provider, model, config.base_url, config.api_key)
 		context = user_context(row.user)
-		llm = build_client(provider or session_row.provider, model or session_row.model, config)
+		llm = build_client(provider, model, config)
 		registry = get_registry()
 	except Exception:
 		# Nothing has been sent yet: end the turn here so the panel is not left waiting.

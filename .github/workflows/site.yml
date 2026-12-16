@@ -38,8 +38,8 @@ env:
   # The fewest checks the security check must run on the demo site, and on the second site, which has
   # no demo data and skips the checks that need it; there, run and skipped together must reach the
   # demo site's floor. A run that shrinks fails. Both only ever go up: raise them when checks are added.
-  DEMO_SITE_SECURITY_CHECKS: 143
-  PLAIN_SITE_SECURITY_CHECKS: 89
+  DEMO_SITE_SECURITY_CHECKS: 150
+  PLAIN_SITE_SECURITY_CHECKS: 96
 
 jobs:
   site:

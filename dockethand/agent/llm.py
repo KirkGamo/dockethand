@@ -133,9 +133,26 @@ class LLMUnavailable(Exception):
 	"""The provider could not be reached or failed after the client's own retries."""
 
 
+# Why a request could not be made or was turned away for its settings (`LLMNotConfigured.reason`). The
+# turn records it so an administrator can tell the cases apart; the user reads the same sentence for all.
+NO_KEY: Final = "no_key"
+KEY_REJECTED: Final = "key_rejected"
+MODEL_NOT_FOUND: Final = "model_not_found"
+# A 404 that does not name the model: usually a base URL that points at the wrong place.
+ADDRESS_NOT_FOUND: Final = "address_not_found"
+SETUP_PROBLEMS: Final = frozenset({NO_KEY, KEY_REJECTED, MODEL_NOT_FOUND, ADDRESS_NOT_FOUND})
+# The problems the provider itself answered with, as opposed to a key that was never set.
+PROVIDER_REFUSALS: Final = frozenset({KEY_REJECTED, MODEL_NOT_FOUND, ADDRESS_NOT_FOUND})
+
+
 class LLMNotConfigured(Exception):
 	"""The provider turned the request away because of its configuration: the key, its permissions or
-	the model name. Retrying will not help until someone changes the settings."""
+	the model name. Retrying will not help until someone changes the settings. `reason` is one of
+	`SETUP_PROBLEMS`, or None when the cause is something else (the settings name another provider)."""
+
+	def __init__(self, message: str = "not configured", *, reason: str | None = None) -> None:
+		super().__init__(message)
+		self.reason = reason
 
 
 class LLMRateLimited(Exception):
@@ -144,6 +161,34 @@ class LLMRateLimited(Exception):
 	def __init__(self, message: str = "rate limited", *, retry_after: float | None = None) -> None:
 		super().__init__(message)
 		self.retry_after = retry_after
+
+
+# What a connection check found (`check_connection` on a client): the request was answered, or one of
+# the setup problems above, or these.
+WORKS: Final = "works"
+UNREACHABLE: Final = "unreachable"
+RATE_LIMITED: Final = "rate_limited"
+UNEXPECTED: Final = "unexpected"
+
+
+@dataclass(frozen=True)
+class ConnectionCheck:
+	"""The outcome of one small request made with a client's settings. `detail` is the provider's own
+	explanation with any key replaced, for an administrator's error log only."""
+
+	outcome: str
+	detail: str = ""
+
+
+def check_outcome(error: BaseException) -> ConnectionCheck:
+	"""The outcome a client error stands for, when a connection check fails with it."""
+	if isinstance(error, LLMNotConfigured):
+		return ConnectionCheck(error.reason or UNEXPECTED, str(error))
+	if isinstance(error, LLMRateLimited):
+		return ConnectionCheck(RATE_LIMITED, str(error))
+	if isinstance(error, LLMUnavailable):
+		return ConnectionCheck(UNREACHABLE, str(error))
+	return ConnectionCheck(UNEXPECTED, str(error))
 
 
 class LLMClient(Protocol):

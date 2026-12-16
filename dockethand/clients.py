@@ -16,6 +16,7 @@ from typing import Any
 import frappe
 
 from dockethand.agent.llm import (
+	NO_KEY,
 	AssistantTurn,
 	LLMClient,
 	LLMNotConfigured,
@@ -65,11 +66,13 @@ _cache: dict[tuple, LLMClient] = {}
 class UnavailableClient:
 	"""Stands in for a client that could not be built, so the turn fails the usual way."""
 
-	def __init__(self, reason: str) -> None:
+	def __init__(self, reason: str, problem: str | None = None) -> None:
 		self.reason = reason
+		# One of `llm.SETUP_PROBLEMS`, recorded on the turn, when the cause is one of them.
+		self.problem = problem
 
 	def stream_turn(self, **_: Any) -> AssistantTurn:
-		raise LLMNotConfigured(self.reason)
+		raise LLMNotConfigured(self.reason, reason=self.problem)
 
 
 class PacedClient:
@@ -147,20 +150,31 @@ def build_client(provider: str, model: str, config: Config) -> LLMClient:
 	if provider == SCRIPTED:
 		return scripted_client(model)
 	if not config.can_run(provider, model):
-		return UnavailableClient(f"provider {provider} is not configured")
+		return UnavailableClient(f"provider {provider} is not configured", _missing(provider, model, config))
 	key_hash = hashlib.sha256(config.api_key.encode("utf-8")).hexdigest()
 	cache_key = (provider, model, config.effort, config.base_url, config.anthropic_fallbacks, key_hash)
 	client = _cache.get(cache_key)
 	if client is None:
 		try:
-			client = _new_client(provider, model, config)
+			client = new_client(provider, model, config)
+		except LLMNotConfigured as error:
+			return UnavailableClient(str(error), error.reason)
 		except (ImportError, ValueError) as error:
 			return UnavailableClient(f"could not build the {provider} client: {type(error).__name__}")
 		_cache[cache_key] = client
 	return client
 
 
-def _new_client(provider: str, model: str, config: Config) -> LLMClient:
+def _missing(provider: str, model: str, config: Config) -> str | None:
+	"""`NO_KEY` when the settings name this provider and model and lack only its key."""
+	same = provider == (config.settings_provider or config.provider)
+	needs_key = provider not in (OPENAI_COMPATIBLE, SCRIPTED)
+	return NO_KEY if same and needs_key and model and not config.api_key else None
+
+
+def new_client(provider: str, model: str, config: Config) -> LLMClient:
+	"""A new client for a provider that calls a model. Raises `LLMNotConfigured` for a key that cannot
+	be sent, and `ImportError` or `ValueError` for a client that cannot be built."""
 	if provider == ANTHROPIC:
 		from dockethand.agent.anthropic_client import AnthropicClient
 

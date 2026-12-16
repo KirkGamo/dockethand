@@ -31,7 +31,7 @@ Run these from the repository root before you push.
 
 Run `bench` inside the container: `docker compose -f docker/compose.yaml exec -T backend bench ...`. The unit tests leave a `.venv` and `uv.lock` behind; delete them. [pre-commit](https://pre-commit.com) is configured in `.pre-commit-config.yaml`; run `pre-commit install` once and it runs Ruff, Prettier (on `dockethand/public` and `.github`) and the file checks on each commit.
 
-The security check must exit 0 and end with "143 of 143" or more checks passed. Run it for any change that touches tools, the API, the store or doctype permissions. A new check goes in `dockethand/checks/security.py`, marked as needing the demo data or not, and the two floors in `.github/workflows/site.yml` go up with it.
+The security check must exit 0 and end with "150 of 150" or more checks passed. Run it for any change that touches tools, the API, the store or doctype permissions. A new check goes in `dockethand/checks/security.py`, marked as needing the demo data or not, and the two floors in `.github/workflows/site.yml` go up with it.
 
 ## Where tests go
 

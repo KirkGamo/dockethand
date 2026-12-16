@@ -56,10 +56,14 @@ def jobs(stub: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[An
 	stub.flags = types.SimpleNamespace(dockethand_store_writes=None)
 	module = importlib.import_module("dockethand.jobs")
 	module.log = []
-	config = types.SimpleNamespace(limits=types.SimpleNamespace(turn_timeout_seconds=90))
+	config = types.SimpleNamespace(
+		limits=types.SimpleNamespace(turn_timeout_seconds=90), base_url="", api_key="secret"
+	)
+	module.store = types.SimpleNamespace(fingerprint="")
 	monkeypatch.setattr(module, "load_config", lambda: config)
 	monkeypatch.setattr(module, "TurnLive", lambda **kwargs: types.SimpleNamespace(**kwargs))
-	monkeypatch.setattr(module, "FrappeStore", lambda live: "store")
+	monkeypatch.setattr(module, "FrappeStore", lambda live: module.store)
+	monkeypatch.setattr(module, "setup_fingerprint", lambda *args: "|".join(args))
 	monkeypatch.setattr(module, "Emitter", lambda live: "emit")
 	monkeypatch.setattr(module, "user_context", lambda user: "context")
 	monkeypatch.setattr(module, "build_client", lambda *args: "llm")
@@ -79,6 +83,16 @@ def test_the_start_is_recorded_and_committed_before_the_loop_runs(jobs: Any) -> 
 	_, args, kwargs = jobs.log[1]
 	assert args[:3] == ("Dockethand Chat Turn", TURN, "job_started_at")
 	assert kwargs == {"update_modified": False}
+
+
+def test_the_store_keeps_the_fingerprint_of_the_settings_the_turn_runs_with(jobs: Any) -> None:
+	jobs.frappe.db = JobDb(jobs.log, "Running", TURN)
+	jobs.run_turn_job(session=SESSION, turn=TURN, provider="anthropic", model="claude-x")
+	assert jobs.store.fingerprint == "anthropic|claude-x||secret"
+	jobs.store.fingerprint = ""
+	jobs.run_turn_job(session=SESSION, turn=TURN)
+	# Without a provider and model from send_message, the session's pinned ones.
+	assert jobs.store.fingerprint == "gemini|m||secret"
 
 
 def test_a_turn_closed_after_the_first_read_is_not_started(jobs: Any) -> None:
