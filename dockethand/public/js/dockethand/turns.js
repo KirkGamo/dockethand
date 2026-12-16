@@ -13,8 +13,12 @@ export const EVENT_VERSION = 1;
 // than declaring it failed. The model can take 25 seconds before its first word, and every
 // activity event resets the clock. The server itself gives up on a turn after its timeout.
 export const RESYNC_AFTER_MS = 45000;
-// After this much silence the activity line says Dockethand is still working.
+// After this much silence the activity line says Dockethand is still working, or, for a turn no
+// worker has picked up yet, that it is waiting for one.
 export const QUIET_AFTER_MS = 8000;
+// Past a waiting turn's deadline the panel asks the server again, at most this often, until the
+// server has closed it: the server's clock decides, and the two can differ by a moment.
+export const DEADLINE_RECHECK_MS = 2000;
 // Longest text the status region reads out.
 const ANNOUNCE_LIMIT = 200;
 
@@ -66,6 +70,11 @@ function make_turn(fields) {
 		error: null,
 		last_seq: 0,
 		last_event_at: null,
+		// The server says no worker has picked the turn up yet, and when its time runs out (ms).
+		waiting: false,
+		deadline: null,
+		// When the panel last asked the server about this turn while it waited (deadline checks).
+		deadline_checked_at: null,
 		stop_requested: false,
 		// stop_turn has been sent for this turn.
 		stop_sent: false,
@@ -103,6 +112,13 @@ export function is_quiet(turn, now) {
 	return quiet !== null && quiet >= QUIET_AFTER_MS;
 }
 
+// The turn is waiting in the queue for a background worker: the server said so, or it was accepted
+// a while ago and has sent nothing, not even turn_started, which a worker sends at once.
+export function is_queued(turn, now) {
+	if (turn.status !== "running") return false;
+	return turn.waiting || (turn.last_seq === 0 && is_quiet(turn, now));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sending
 
@@ -128,6 +144,10 @@ export function start_retry(state, turn, { client_ref, now }) {
 		error: null,
 		last_seq: 0,
 		last_event_at: now,
+		waiting: false,
+		deadline: null,
+		// When the panel last asked the server about this turn while it waited (deadline checks).
+		deadline_checked_at: null,
 		stop_requested: false,
 		stop_sent: false,
 	});
@@ -352,6 +372,8 @@ export function apply_event(state, event, now) {
 	if (event.seq > turn.last_seq + 1) return "gap";
 	turn.last_seq = event.seq;
 	turn.last_event_at = now;
+	// A worker sent this, so the turn is no longer in the queue.
+	turn.waiting = false;
 	if (revivable(turn)) Object.assign(turn, { status: "running", error: null });
 
 	switch (event.type) {
@@ -404,9 +426,15 @@ export function apply_event(state, event, now) {
 // ---------------------------------------------------------------------------------------------
 // Recovery
 
-export function begin_sync(state) {
+// `now`, when given, is when the request goes out: a waiting turn's deadline check counts from it,
+// whether the answer arrives or not.
+export function begin_sync(state, now = null) {
 	state.syncing = true;
 	state.buffer = [];
+	if (now === null) return;
+	for (const turn of state.turns) {
+		if (turn.status === "running" && turn.waiting) turn.deadline_checked_at = now;
+	}
 }
 
 function replay(state, now) {
@@ -450,6 +478,7 @@ function server_turn(data, now) {
 		? data.activity.filter(Boolean).map((entry) => ({ ...entry }))
 		: [];
 	if (status !== "running") settle_entries(activity);
+	const deadline = status === "running" ? Date.parse(data.deadline || "") : NaN;
 	return {
 		turn: data.turn,
 		user_text: data.user_text || "",
@@ -461,6 +490,8 @@ function server_turn(data, now) {
 		error,
 		last_seq: typeof data.last_seq === "number" ? data.last_seq : 0,
 		last_event_at: status === "running" ? now : null,
+		waiting: status === "running" && data.waiting === true,
+		deadline: Number.isFinite(deadline) ? deadline : null,
 	};
 }
 
@@ -564,12 +595,23 @@ export function load_session(state, payload, now) {
 	return replay(state, now) ? "gap" : "loaded";
 }
 
-// The watchdog: true when a running turn has been silent long enough to ask the server.
+// The watchdog: true when a running turn has been silent long enough to ask the server, or when a
+// turn still waiting for a worker has reached its deadline, so the panel learns it never started
+// as soon as the server closes it.
 export function needs_resync(state, now) {
 	if (state.syncing) return false;
 	return state.turns.some((turn) => {
 		const quiet = silence(turn, now);
-		return turn.status === "running" && quiet !== null && quiet >= RESYNC_AFTER_MS;
+		if (turn.status !== "running" || quiet === null) return false;
+		if (quiet >= RESYNC_AFTER_MS) return true;
+		if (!turn.waiting || turn.deadline === null) return false;
+		if (now + (state.clock_offset || 0) < turn.deadline) return false;
+		// Spaced from the last load and from the last request, answered or not.
+		const checked = turn.deadline_checked_at;
+		return (
+			quiet >= DEADLINE_RECHECK_MS &&
+			(checked === null || now - checked >= DEADLINE_RECHECK_MS)
+		);
 	});
 }
 
@@ -767,6 +809,7 @@ export function failure_view(error) {
 			return { tone: "amber", icon: "cloud-off", message, retry };
 		case "rate_limited":
 		case "hourly_limit":
+		case "not_started":
 			return { tone: "amber", icon: "clock", message, retry };
 		case "timeout":
 		case "tool_limit":

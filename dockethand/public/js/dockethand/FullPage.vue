@@ -112,6 +112,7 @@
 				:turns="state.turns"
 				:prompts="ui.prompts || []"
 				:configured="configured"
+				:no_prompts="no_suggestions"
 				:now="ui.now"
 				:busy="busy"
 				:requests="state.action_requests"
@@ -153,6 +154,7 @@
 import { nextTick, reactive } from "vue";
 import * as store from "./store.js";
 import { is_busy } from "./turns.js";
+import { no_prompts } from "./prompts.js";
 import { full_page_route } from "./routes.js";
 import { is_missing, on_route_session, url_for } from "./full_page.js";
 import {
@@ -212,6 +214,9 @@ export default {
 	computed: {
 		busy() {
 			return is_busy(state);
+		},
+		no_suggestions() {
+			return no_prompts(this.ui);
 		},
 		configured() {
 			const boot = (window.frappe && frappe.boot && frappe.boot.dockethand) || {};

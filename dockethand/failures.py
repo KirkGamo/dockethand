@@ -21,6 +21,8 @@ def failure_message(code: str | None, retry_after: float | None = None) -> str:
 	match code:
 		case "stopped":
 			return _("You stopped this answer. Dockethand won't remember this answer in the conversation.")
+		case "not_started":
+			return _("Dockethand couldn't start on your question because the server was busy. Try again.")
 		case "timeout":
 			return _("Dockethand ran out of time before it finished. Try asking for less at once.")
 		case "tool_limit":

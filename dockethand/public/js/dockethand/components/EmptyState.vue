@@ -29,6 +29,9 @@
 				</button>
 			</li>
 		</ul>
+		<p v-else-if="none" class="fm-empty__none">
+			{{ __("Suggestions follow the ERPNext roles you hold.") }}
+		</p>
 	</div>
 </template>
 
@@ -41,6 +44,8 @@ export default {
 	props: {
 		prompts: { type: Array, default: () => [] },
 		configured: { type: Boolean, default: true },
+		// The server answered with no suggestions for this user (prompts.js no_prompts).
+		none: { type: Boolean, default: false },
 	},
 	emits: ["prompt"],
 	computed: {

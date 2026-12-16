@@ -14,13 +14,14 @@ from dockethand import cost
 from dockethand.access import can_use_dockethand, store_writes
 from dockethand.agent import actions, messages
 from dockethand.agent.events import EVENT_NAME, action_updated, iso_utc
+from dockethand.agent.loop import INTERNAL, NOT_STARTED, RETRYABLE, STOPPED
 from dockethand.agent.tooling import ToolContext
 from dockethand.boot import is_demo_site
 from dockethand.codec import dumps, loads
 from dockethand.context import system_prompt, user_context
 from dockethand.failures import failure_message
 from dockethand.queues import enqueue_turn
-from dockethand.realtime import CACHE_GRACE_SECONDS, read_snapshot, request_stop
+from dockethand.realtime import CACHE_GRACE_SECONDS, read_snapshot, request_stop, stop_requested
 from dockethand.settings import Config, load_config
 from dockethand.starter_prompts import Needs, select_prompts
 from dockethand.store import ACTION, SESSION, TURN, action_dict, draft_state
@@ -29,7 +30,8 @@ from dockethand.tools import changes, reports, writes
 from dockethand.tools.base import unreadable
 from dockethand.tools.registry import get_registry
 
-# A running turn older than its timeout plus this is dead: its worker is gone (section 5.1).
+# A running turn that started work and is older than its timeout plus this is dead: its worker is
+# gone (section 5.1). One whose job never started is over at its timeout.
 DEAD_TURN_GRACE_SECONDS = 60
 # The worker kills a turn's job at its timeout plus this, before the turn can be called dead, so a
 # dead turn never has a live job still writing to it.
@@ -84,8 +86,36 @@ def _is_dead(started_at: Any, config: Config) -> bool:
 	return started is None or utcnow() - started > limit
 
 
-def _close_dead_turn(session: str, turn: str, config: Config) -> None:
-	"""Mark a dead running turn failed so it no longer blocks its session. Caller holds the lock.
+def _deadline(started_at: Any, config: Config) -> Any:
+	started = from_db(started_at)
+	return started + timedelta(seconds=config.limits.turn_timeout_seconds) if started else None
+
+
+def _ended_unstarted(row: Any, config: Config) -> bool:
+	"""A running turn whose deadline passed before any worker picked its job up. It can no longer
+	do any work: a job that starts now ends it `not_started` without calling the model."""
+	if row.job_started_at:
+		return False
+	deadline = _deadline(row.started_at, config)
+	return deadline is None or utcnow() >= deadline
+
+
+def _stale_code(row: Any, config: Config) -> str | None:
+	"""Why a running turn is over although nothing has finished it, or None while it may still finish.
+
+	A turn that never started is over at its deadline and says the server was busy, or that the user
+	stopped it when they pressed Stop while it waited; one that started is dead at its deadline plus
+	the grace, when its worker must be gone (section 5.1)."""
+	if _ended_unstarted(row, config):
+		return STOPPED if stop_requested(row.name) else NOT_STARTED
+	if _is_dead(row.started_at, config):
+		return INTERNAL
+	return None
+
+
+def _close_stale_turn(session: str, turn: str, code: str, config: Config) -> None:
+	"""Mark a running turn that is over failed so it no longer blocks its session. Caller holds the
+	lock.
 
 	A stop is requested as well, in case its job is only late rather than gone: the loop then ends
 	without writing, and `finish_turn` refuses a turn that is no longer Running.
@@ -97,9 +127,9 @@ def _close_dead_turn(session: str, turn: str, config: Config) -> None:
 		turn,
 		{
 			"status": "Failed",
-			"error_code": "internal",
-			"error_message": failure_message("internal"),
-			"retryable": 1,
+			"error_code": code,
+			"error_message": failure_message(code),
+			"retryable": int(code in RETRYABLE),
 			"ended_at": now,
 		},
 	)
@@ -223,15 +253,25 @@ def send_message(
 				).format(config.limits.max_session_turns),
 			)
 		if row.running_turn:
-			running = frappe.db.get_value(TURN, row.running_turn, ["status", "started_at"], as_dict=True)
+			# A locking read: it waits for a job recording its start on this turn and then sees it,
+			# where a plain read could see this transaction's older snapshot and close a turn
+			# that is running.
+			running = frappe.db.get_value(
+				TURN,
+				row.running_turn,
+				["status", "started_at", "job_started_at"],
+				as_dict=True,
+				for_update=True,
+			)
 			if running and running.status == "Running":
-				if not _is_dead(running.started_at, config):
+				stale = _stale_code(running, config)
+				if stale is None:
 					return _reject(
 						"busy",
 						_("Dockethand is still working on your last message. Wait for it, or press Stop."),
 					)
 				with store_writes():
-					_close_dead_turn(session, row.running_turn, config)
+					_close_stale_turn(session, row.running_turn, stale, config)
 		latest = _latest_turn(session)
 		if retried is not None:
 			if (
@@ -329,11 +369,16 @@ def _turn_payload(row: Any, config: Config) -> dict[str, Any]:
 	activity = loads(row.activity, []) or []
 	error = None
 	last_seq = row.last_seq or 0
+	waiting = False
+	deadline = None
 	if row.status == "Running":
-		if _is_dead(row.started_at, config):
+		if stale := _stale_code(row, config):
 			# Closed for real by the next send_message; shown as failed now so the panel moves on.
 			status = "failed"
-			error = {"code": "internal", "message": failure_message("internal"), "retryable": True}
+			error = {"code": stale, "message": failure_message(stale), "retryable": stale in RETRYABLE}
+		else:
+			waiting = not row.job_started_at
+			deadline = _deadline(row.started_at, config)
 		snapshot = read_snapshot(row.name)
 		if snapshot:
 			text, activity, last_seq = snapshot["text"], snapshot["activity"], snapshot["last_seq"]
@@ -356,6 +401,10 @@ def _turn_payload(row: Any, config: Config) -> dict[str, Any]:
 		"refs": loads(row.refs, []) or [],
 		"error": error,
 		"last_seq": last_seq,
+		# Still in the queue: no worker has picked the turn up yet.
+		"waiting": waiting,
+		# When a running turn runs out of time, so the panel can ask again then.
+		"deadline": iso_utc(deadline) if deadline else None,
 	}
 
 
@@ -374,6 +423,7 @@ def get_session(session: str | None = None) -> dict[str, Any]:
 			"status",
 			"started_at",
 			"ended_at",
+			"job_started_at",
 			"user_text",
 			"page",
 			"activity",

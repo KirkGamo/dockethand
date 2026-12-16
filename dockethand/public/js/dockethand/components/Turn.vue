@@ -8,6 +8,7 @@
 			:entries="turn.activity"
 			:waiting="waiting"
 			:quiet="quiet"
+			:queued="queued"
 			:id_prefix="id_prefix"
 		/>
 		<AnswerText
@@ -38,7 +39,7 @@
 </template>
 
 <script>
-import { is_open_turn, is_quiet } from "../turns.js";
+import { is_open_turn, is_queued, is_quiet } from "../turns.js";
 import ActivityLine from "./ActivityLine.vue";
 import AnswerText from "./Answer.vue";
 import ProposalDocket from "./Docket.vue";
@@ -68,6 +69,9 @@ export default {
 		},
 		quiet() {
 			return is_quiet(this.turn, this.now);
+		},
+		queued() {
+			return is_queued(this.turn, this.now);
 		},
 		id_prefix() {
 			return `fm-${String(this.turn.key || "turn").replace(/[^\w-]/g, "")}`;

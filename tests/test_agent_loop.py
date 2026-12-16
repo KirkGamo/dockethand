@@ -3,7 +3,7 @@
 import itertools
 import json
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -22,12 +22,14 @@ from dockethand.agent.llm import (
 	Usage,
 )
 from dockethand.agent.loop import (
+	START_MARGIN_SECONDS,
 	ActionOutcome,
 	Limits,
 	PageContext,
 	build_context_block,
 	clean_value,
 	run_turn,
+	start_margin,
 )
 from dockethand.agent.prompts import build_system_prompt
 from dockethand.agent.tooling import (
@@ -477,10 +479,77 @@ def test_deadline_passing_while_streaming_is_a_timeout(h: Harness, make_llm: Cal
 
 
 def test_deadline_runs_from_when_the_turn_was_accepted(h: Harness) -> None:
+	llm = ScriptedClient([say("Hi")])
+	waited = 90 - START_MARGIN_SECONDS - 1
+	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=waited))
+	assert outcome.status == "completed"
+	assert len(llm.requests) == 1
+	assert llm.requests[0].timeout == START_MARGIN_SECONDS + 1
+
+
+def test_a_job_that_starts_inside_the_margin_never_started(h: Harness) -> None:
+	"""With less than the margin left the model could not answer: the user is told the server was
+	busy, not to ask for less (#105)."""
+	llm = ScriptedClient([say("never")])
+	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=90 - START_MARGIN_SECONDS))
+	assert_failed(h, outcome, "not_started", True)
+	assert llm.requests == []
+
+
+def test_a_short_limit_on_an_idle_worker_still_runs_the_model(h: Harness) -> None:
+	"""A 3 second limit is below the 5 second margin: the margin shrinks with it, so a job that
+	starts at once still asks the model."""
+	llm = ScriptedClient([say("Hi")])
+	outcome = h.run(
+		llm, limits=Limits(turn_timeout_seconds=3), started_at=h.clock.now - timedelta(seconds=0.1)
+	)
+	assert outcome.status == "completed"
+	assert len(llm.requests) == 1
+
+
+def test_the_start_margin_is_5_seconds_or_a_tenth_of_a_short_limit() -> None:
+	assert start_margin(Limits(turn_timeout_seconds=90)) == timedelta(seconds=5)
+	assert start_margin(Limits(turn_timeout_seconds=50)) == timedelta(seconds=5)
+	assert start_margin(Limits(turn_timeout_seconds=20)) == timedelta(seconds=2)
+	assert start_margin(Limits(turn_timeout_seconds=3)) == timedelta(seconds=0.3)
+	assert start_margin(Limits(turn_timeout_seconds=1)) == timedelta(seconds=0.1)
+
+
+def test_a_short_limit_job_inside_its_margin_never_started(h: Harness) -> None:
+	llm = ScriptedClient([say("never")])
+	outcome = h.run(
+		llm, limits=Limits(turn_timeout_seconds=3), started_at=h.clock.now - timedelta(seconds=2.7)
+	)
+	assert_failed(h, outcome, "not_started", True)
+	assert llm.requests == []
+
+
+def test_stop_pressed_while_the_turn_waited_ends_it_as_stopped(h: Harness) -> None:
+	h.store.stop_requested.add("turn_1")
 	llm = ScriptedClient([say("never")])
 	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=90))
-	assert_failed(h, outcome, "timeout", False)
+	assert_failed(h, outcome, "stopped", False)
 	assert llm.requests == []
+	assert h.types() == ["turn_failed"]
+
+
+def test_a_job_that_starts_after_the_deadline_never_started(h: Harness) -> None:
+	"""The turn waited out its whole time in the queue: nothing is stored, the model is not called,
+	and the failure says so, with Retry offered, rather than ask for less (#105)."""
+	llm = ScriptedClient([say("never")])
+	outcome = h.run(llm, started_at=h.clock.now - timedelta(seconds=90))
+	assert_failed(h, outcome, "not_started", True)
+	assert llm.requests == []
+	assert h.types() == ["turn_failed"]
+	assert h.store.messages == []
+	assert h.store.tool_log == []
+
+
+def test_a_turn_after_one_that_never_started_is_told_so() -> None:
+	block = build_context_block(
+		now=datetime(2026, 12, 16, tzinfo=UTC), time_zone="UTC", page=None, previous_turn="not_started"
+	)
+	assert "previous turn: never started because the server was busy;" in block
 
 
 def test_time_left_is_passed_to_the_client(h: Harness, make_llm: Callable[..., Any]) -> None:

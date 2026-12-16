@@ -7,6 +7,7 @@ import {
 	begin_prompts,
 	forget_prompts,
 	needs_prompts,
+	no_prompts,
 	prompts_key,
 	settle_prompts,
 } from "../../dockethand/public/js/dockethand/prompts.js";
@@ -97,4 +98,20 @@ test("no page and no chip share a key, and forgetting fetches again", () => {
 	settle_prompts(ui, key, { ok: true, prompts: PROMPTS });
 	forget_prompts(ui);
 	assert.equal(needs_prompts(ui, key, false), true);
+});
+
+test("the empty panel says why only when the server answered with no suggestions", () => {
+	const ui = fresh();
+	const key = prompts_key(null);
+	assert.equal(no_prompts(ui), false, "nothing asked yet");
+	begin_prompts(ui, key);
+	assert.equal(no_prompts(ui), false, "while the prompts load");
+	settle_prompts(ui, key, { ok: true, prompts: [] });
+	assert.equal(no_prompts(ui), true);
+	begin_prompts(ui, key);
+	settle_prompts(ui, key, { ok: true, prompts: PROMPTS });
+	assert.equal(no_prompts(ui), false, "there are suggestions");
+	begin_prompts(ui, key);
+	settle_prompts(ui, key, null);
+	assert.equal(no_prompts(ui), false, "a failed fetch is not an empty answer");
 });

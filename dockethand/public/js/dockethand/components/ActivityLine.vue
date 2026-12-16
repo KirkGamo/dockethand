@@ -4,7 +4,10 @@
 		<span v-if="working" class="fm-activity__line">
 			<Icon name="spin" class="fm-activity__spin" />
 			<span>{{ working_label }}</span>
-			<span v-if="quiet" class="fm-activity__wait">{{ __("Still working") }}</span>
+			<span v-if="queued" class="fm-activity__wait">
+				{{ __("Waiting for a background worker") }}
+			</span>
+			<span v-else-if="quiet" class="fm-activity__wait">{{ __("Still working") }}</span>
 		</span>
 
 		<template v-else>
@@ -95,6 +98,8 @@ export default {
 		// The turn is still running and has not started its answer.
 		waiting: { type: Boolean, default: false },
 		quiet: { type: Boolean, default: false },
+		// No background worker has picked the turn up yet (turns.js is_queued).
+		queued: { type: Boolean, default: false },
 		id_prefix: { type: String, required: true },
 	},
 	data() {

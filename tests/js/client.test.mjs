@@ -66,6 +66,7 @@ function setup({ remembered = null } = {}) {
 		stored,
 		settle,
 		advance: (ms) => (clock += ms),
+		now: () => clock,
 		methods: () => calls.map((c) => c.method),
 		last: (method) => calls.filter((c) => c.method === method).pop(),
 	};
@@ -198,6 +199,39 @@ test("the watchdog asks the server about a silent turn and marks it stalled if t
 	// A late event brings it back.
 	t.client.on_event(event("turn_started", 1));
 	assert.equal(turn.status, "running");
+});
+
+test("past a waiting turn's deadline, failed checks go out at most every 2 seconds", async () => {
+	const t = setup();
+	t.client.send("Hi");
+	t.last("send_message").resolve({ ok: true, session: S, turn: T });
+	await t.settle();
+	t.advance(turns.RESYNC_AFTER_MS);
+	t.client.tick();
+	// The server says the turn still waits for a worker, with its deadline 10 seconds on.
+	const payload = session_payload(0);
+	Object.assign(payload.turns[0], {
+		waiting: true,
+		deadline: new Date(t.now() + 10000).toISOString(),
+	});
+	payload.server_now = new Date(t.now()).toISOString();
+	t.last("get_session").resolve(payload);
+	await t.settle();
+	t.advance(10000);
+	let asked = 0;
+	// Thirty ticks a second apart, each check failing.
+	for (let second = 0; second < 30; second++) {
+		const before = t.calls.length;
+		t.client.tick();
+		if (t.calls.length > before) {
+			asked += 1;
+			t.last("get_session").resolve({ ok: false, error: { code: "unknown" } });
+			await t.settle();
+		}
+		t.advance(1000);
+	}
+	assert.equal(asked, 15);
+	assert.equal(t.state.turns[0].status, "running");
 });
 
 test("the watchdog's reload settles a silent turn that has in fact finished", async () => {

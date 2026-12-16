@@ -351,6 +351,7 @@ test("each failure code is shown with its own treatment", () => {
 		["rate_limited", false, "amber", "clock", false],
 		["not_configured", false, "red", "alert", false],
 		["timeout", false, "amber", "info", false],
+		["not_started", true, "amber", "clock", true],
 		["refused", false, "amber", "info", false],
 	];
 	for (const [code, retryable, tone, icon, retry] of cases) {
@@ -823,6 +824,121 @@ test("the watchdog waits through slow activity and asks the server after 45 seco
 	turns.apply_event(state, event("text_delta", 4, { text: "Back" }), 200000);
 	assert.equal(turn.status, "running");
 	assert.equal(turn.text, "Back");
+});
+
+// A turn whose job waits in the queue (#105).
+// `now` is the server's clock as well as the browser's, so the two agree.
+function waiting_payload(now, deadline, fields = {}) {
+	return {
+		ok: true,
+		server_now: new Date(now).toISOString(),
+		session: { session: S, title: "Stock", status: "open", closed_reason: null },
+		turns: [
+			{
+				turn: T,
+				status: "running",
+				user_text: "How much 310UB40?",
+				activity: [],
+				text: "",
+				refs: [],
+				error: null,
+				last_seq: 0,
+				waiting: true,
+				deadline: new Date(deadline).toISOString(),
+				...fields,
+			},
+		],
+		actions: [],
+	};
+}
+
+test("a turn that has heard nothing says it waits for a worker instead of still working", () => {
+	const { state, turn } = started();
+	assert.equal(turns.is_queued(turn, 10 + turns.QUIET_AFTER_MS - 1), false);
+	assert.equal(turns.is_queued(turn, 10 + turns.QUIET_AFTER_MS), true);
+	// Once a worker has sent turn_started, a quiet turn is working, not waiting.
+	turns.apply_event(state, event("turn_started", 1, { client_ref: "fm-1" }), 20);
+	assert.equal(turns.is_queued(turn, 20 + turns.QUIET_AFTER_MS), false);
+	assert.equal(turns.is_quiet(turn, 20 + turns.QUIET_AFTER_MS), true);
+});
+
+test("the server's word that a turn waits is shown at once and ends with its first event", () => {
+	const state = turns.make_state();
+	state.session = S;
+	turns.begin_sync(state);
+	turns.load_session(state, waiting_payload(0, 90000), 0);
+	const [turn] = state.turns;
+	assert.equal(turn.waiting, true);
+	assert.equal(turn.deadline, 90000);
+	assert.equal(turns.is_queued(turn, 1), true);
+	turns.apply_event(state, event("turn_started", 1, { client_ref: "x" }), 5000);
+	assert.equal(turn.waiting, false);
+	assert.equal(turns.is_queued(turn, 5001), false);
+});
+
+test("a waiting turn asks the server again at its deadline, not after 45 seconds of silence", () => {
+	const state = turns.make_state();
+	state.session = S;
+	turns.begin_sync(state);
+	// Loaded 30 seconds in, with the deadline 20 seconds later.
+	turns.load_session(state, waiting_payload(30000, 50000), 30000);
+	assert.equal(turns.needs_resync(state, 49999), false);
+	assert.equal(turns.needs_resync(state, 50000), true);
+	// The server has closed it: it never started, and Retry is offered.
+	turns.begin_sync(state);
+	turns.load_session(
+		state,
+		waiting_payload(50100, 50000, {
+			status: "failed",
+			waiting: false,
+			deadline: null,
+			error: { code: "not_started", message: "The server was busy.", retryable: true },
+		}),
+		50100
+	);
+	const [turn] = state.turns;
+	assert.equal(turn.status, "failed");
+	assert.equal(turn.error.code, "not_started");
+	assert.equal(turns.can_retry(turn), true);
+	assert.equal(turns.needs_resync(state, 60000), false);
+});
+
+test("past the deadline a turn the server still calls waiting is asked about at most every 2 seconds", () => {
+	const state = turns.make_state();
+	state.session = S;
+	turns.begin_sync(state);
+	turns.load_session(state, waiting_payload(51000, 50000), 51000);
+	assert.equal(turns.needs_resync(state, 51000 + turns.DEADLINE_RECHECK_MS - 1), false);
+	assert.equal(turns.needs_resync(state, 51000 + turns.DEADLINE_RECHECK_MS), true);
+});
+
+test("a deadline check that fails still waits 2 seconds before the next one", () => {
+	const state = turns.make_state();
+	state.session = S;
+	turns.begin_sync(state);
+	turns.load_session(state, waiting_payload(40000, 50000), 40000);
+	assert.equal(turns.needs_resync(state, 50000), true);
+	// The request goes out and fails: nothing reset the turn's clock.
+	turns.begin_sync(state, 50000);
+	turns.end_sync_failed(state, 50100);
+	assert.equal(turns.needs_resync(state, 51000), false);
+	assert.equal(turns.needs_resync(state, 50000 + turns.DEADLINE_RECHECK_MS - 1), false);
+	assert.equal(turns.needs_resync(state, 50000 + turns.DEADLINE_RECHECK_MS), true);
+});
+
+test("a running turn that started has no deadline check and is not waiting", () => {
+	const state = turns.make_state();
+	state.session = S;
+	turns.begin_sync(state);
+	turns.load_session(
+		state,
+		waiting_payload(40000, 50000, { waiting: false, last_seq: 3 }),
+		40000
+	);
+	const [turn] = state.turns;
+	assert.equal(turns.is_queued(turn, 60000), false);
+	assert.equal(turns.needs_resync(state, 60000), false);
+	assert.equal(turns.needs_resync(state, 40000 + turns.RESYNC_AFTER_MS), true);
 });
 
 test("a new conversation clears the old one", () => {

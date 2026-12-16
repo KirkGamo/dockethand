@@ -9,6 +9,7 @@
   "status",
   "started_at",
   "ended_at",
+  "job_started_at",
   "turn_column",
   "client_ref",
   "superseded",
@@ -74,6 +75,12 @@
    "fieldname": "ended_at",
    "fieldtype": "Datetime",
    "label": "Ended at"
+  },
+  {
+   "description": "When a background worker picked the turn up. Empty while it waits in the queue.",
+   "fieldname": "job_started_at",
+   "fieldtype": "Datetime",
+   "label": "Job started at"
   },
   {
    "fieldname": "turn_column",
@@ -214,7 +221,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-17 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Dockethand",
  "name": "Dockethand Chat Turn",
