@@ -5,6 +5,7 @@ from datetime import datetime
 
 import frappe
 
+from dockethand.access import store_writes
 from dockethand.agent.events import TurnEvents
 from dockethand.agent.llm import Usage
 from dockethand.agent.loop import INTERNAL, TurnResult, run_turn
@@ -16,7 +17,7 @@ from dockethand.failures import failure_message
 from dockethand.realtime import CACHE_GRACE_SECONDS, Emitter, TurnLive
 from dockethand.settings import load_config
 from dockethand.store import SESSION, TURN, FrappeStore
-from dockethand.times import from_db, utcnow
+from dockethand.times import from_db, to_db, utcnow
 from dockethand.tools.registry import get_registry
 
 
@@ -50,6 +51,7 @@ def run_turn_job(
 	)
 	if not row or not session_row or row.status != "Running" or session_row.running_turn != turn:
 		return
+	_record_job_start(turn)
 
 	config = load_config()
 	live = TurnLive(
@@ -86,6 +88,18 @@ def run_turn_job(
 		started_at=from_db(row.started_at),
 		previous_turn=previous_turn,
 	)
+
+
+def _record_job_start(turn: str) -> None:
+	"""Mark the turn as picked up by a worker, so the panel stops saying it waits for one.
+
+	Committed at once: `get_session` reads it from another process while this job runs. Recorded on the
+	turn rather than read from RQ, because RQ forgets a job soon after it ends and knows nothing of a
+	job lost with its queue (docs/contracts.md section 5.1).
+	"""
+	with store_writes():
+		frappe.db.set_value(TURN, turn, "job_started_at", to_db(utcnow()), update_modified=False)
+	frappe.db.commit()
 
 
 def _fail_before_start(store: FrappeStore, emit: Emitter, turn: str, session: str, detail: str) -> None:
