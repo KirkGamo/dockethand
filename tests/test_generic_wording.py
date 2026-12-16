@@ -8,6 +8,8 @@ changes. Only the demo site's starter prompts may name them.
 import ast
 import json
 import re
+import types
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ from dockethand.mcp.protocol import UNTRUSTED_NOTE
 from dockethand.starter_prompts import Needs, page_prompts, role_prompts, select_prompts
 from dockethand.tools.inputs import TOOL_DEFS
 from dockethand.tools.report_filters import REPORT_FILTERS, accepted_text
+from tests.test_writes_stubbed import fake_frappe, writes
 
 APP = Path(__file__).resolve().parent.parent / "dockethand"
 SCRIPT_PATH = APP / "demo" / "data" / "replay.json"
@@ -184,11 +187,13 @@ def test_nothing_sent_to_the_model_names_a_demo_record(where: str, text: str) ->
 
 
 # The demo's trade. Tax is "tax" or the template's own name, and a batch is a batch. Tool and field
-# names (`trace_heat`, `heat`) are part of the tool contract and are not words a user reads.
-TRADE_WORDS = re.compile(r"(?<![\w-])(gst|steel|mills?|heats?)(?![\w-])", re.IGNORECASE)
+# names (`trace_heat`, `heat`, `mill_certificate`) are part of the tool contract and are not words a
+# user reads; hyphenated forms such as "mill-certificate" are.
+TRADE_WORDS = re.compile(r"(?<![\w])(gst|steel|mills?|heats?|sections?)(?![\w])", re.IGNORECASE)
 
 
-def _trade(text: str) -> list[str]:
+def trade_words(text: str) -> list[str]:
+	"""The demo's trade words in `text`, lower case, each once."""
 	return sorted({found.casefold() for found in TRADE_WORDS.findall(text)})
 
 
@@ -225,18 +230,35 @@ def _plain_texts() -> list[tuple[str, str]]:
 
 
 def test_the_trade_words_are_caught_as_words() -> None:
-	assert _trade("Prices and GST worked out. Where did this steel go? Heats from the mill.") == [
+	assert trade_words("Prices and GST worked out. Where did this steel go? Heats from the mill.") == [
 		"gst",
 		"heats",
 		"mill",
 		"steel",
 	]
-	assert _trade("trace_heat takes heat_number and a Steel-Sections group") == []
+	assert trade_words("trace_heat takes heat_number and mill_certificate") == []
+	assert trade_words("A mill-certificate for each steel-section") == ["mill", "section", "steel"]
+
+
+@pytest.fixture
+def stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
+	yield from fake_frappe(monkeypatch)
+
+
+def test_the_tax_lines_on_a_docket_name_no_country_s_tax(stub: types.ModuleType) -> None:
+	module = writes()
+	assert module.tax_assumption("Sales Tax - X") == "Tax from the company's default template, Sales Tax - X."
+	for line in (
+		module.tax_assumption("Sales Tax - X"),
+		module.no_tax_assumption("Example Ltd", "purchase"),
+		module.no_tax_assumption("Example Ltd", "sales"),
+	):
+		assert trade_words(line) == [], line
 
 
 @pytest.mark.parametrize(("where", "text"), _plain_texts(), ids=lambda value: str(value)[:40])
-def test_a_plain_site_is_not_spoken_to_in_the_demos_trade(where: str, text: str) -> None:
-	assert _trade(text) == [], where
+def test_a_plain_site_is_not_spoken_to_in_the_demostrade_words(where: str, text: str) -> None:
+	assert trade_words(text) == [], where
 
 
 def test_the_default_script_calls_a_tool_that_needs_no_record() -> None:
