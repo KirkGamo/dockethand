@@ -189,7 +189,7 @@ def test_nothing_sent_to_the_model_names_a_demo_record(where: str, text: str) ->
 # The demo's trade. Tax is "tax" or the template's own name, and a batch is a batch. Tool and field
 # names (`trace_heat`, `heat`, `mill_certificate`) are part of the tool contract and are not words a
 # user reads; hyphenated forms such as "mill-certificate" are.
-TRADE_WORDS = re.compile(r"(?<![\w])(gst|steel|mills?|heats?|sections?)(?![\w])", re.IGNORECASE)
+TRADE_WORDS = re.compile(r"(?<![\w])(gst|steel|mills?|heats?|sections?|certificates?)(?![\w])", re.IGNORECASE)
 
 
 def trade_words(text: str) -> list[str]:
@@ -237,7 +237,12 @@ def test_the_trade_words_are_caught_as_words() -> None:
 		"steel",
 	]
 	assert trade_words("trace_heat takes heat_number and mill_certificate") == []
-	assert trade_words("A mill-certificate for each steel-section") == ["mill", "section", "steel"]
+	assert trade_words("A mill-certificate for each steel-section") == [
+		"certificate",
+		"mill",
+		"section",
+		"steel",
+	]
 
 
 @pytest.fixture
@@ -257,7 +262,7 @@ def test_the_tax_lines_on_a_docket_name_no_country_s_tax(stub: types.ModuleType)
 
 
 @pytest.mark.parametrize(("where", "text"), _plain_texts(), ids=lambda value: str(value)[:40])
-def test_a_plain_site_is_not_spoken_to_in_the_demostrade_words(where: str, text: str) -> None:
+def test_a_plain_site_is_not_spoken_to_in_the_demos_trade(where: str, text: str) -> None:
 	assert trade_words(text) == [], where
 
 

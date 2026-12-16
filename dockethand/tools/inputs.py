@@ -402,7 +402,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
 	ToolDef(
 		name="trace_heat",
 		description=(
-			"Trace a batch (an ERPNext Batch): from a batch, any certificate recorded on it, its source, "
+			"Trace a batch (an ERPNext Batch): from a batch, what it is, its source, "
 			"stock and the work orders, projects and deliveries that used it; from a work order, project or "
 			"item, the batches that went in. Use it for recalls and 'where did this batch go'. Give one input. "
 			"Say in one sentence what the result's left_out or not_counted says was not shown."
