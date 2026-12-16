@@ -2,14 +2,14 @@
 
 This guide takes an ERPNext 16 site you already run on a bench, in development with `bench start` or in production under supervisor or systemd, to a first answered question in the Dockethand panel. It does not use the Docker demo stack or the Tasman Ridge demo data; for those, see [the Quick start in the README](../README.md#quick-start) and [docker/README.md](../docker/README.md).
 
-**What has been tested.** Dockethand runs on ERPNext v16.63.0 with Frappe 16 in this project's own Docker image, both on the demo site and on a second site with no demo data. That image installs the app with `uv pip install -e` and `bench build`, not with `bench get-app`, and nobody has yet followed these steps on a standard bench. Upgrading and uninstalling have not been tested either. Please report anything that differs from what is written here.
+**What has been tested.** Dockethand runs on ERPNext v16.63.0 with Frappe 16 in this project's own Docker image, both on the demo site and on a second site with no demo data. CI also follows this guide's route in the stock `frappe/erpnext:v16.63.0` image: `bench get-app` and `install-app`, an uninstall and a second install, `bench remove-app`, and an upgrade from v0.3.1 by the steps in section 10. Nobody has yet followed these steps on a production bench under supervisor or systemd, and `bench update` and `bench restart` are not covered by CI. Please report anything that differs from what is written here.
 
 In the commands below, replace `<site>` with your site's name and run them from your bench folder (`frappe-bench`).
 
-**Short version.** With release v0.4.0 or later:
+**Short version.** With the current release, v0.4.1:
 
 ```bash
-bench get-app --branch v0.4.0 https://github.com/KirkGamo/dockethand
+bench get-app --branch v0.4.1 https://github.com/KirkGamo/dockethand
 bench exclude-app dockethand
 bench --site <site> install-app dockethand
 bench restart
@@ -43,13 +43,13 @@ Then enter the model key on Dockethand Settings, give people the Dockethand User
 Fetch the app at a release tag, keep `bench update` from pulling it, install it on your site, then restart:
 
 ```bash
-bench get-app --branch v0.4.0 https://github.com/KirkGamo/dockethand
+bench get-app --branch v0.4.1 https://github.com/KirkGamo/dockethand
 bench exclude-app dockethand
 bench --site <site> install-app dockethand
 bench restart
 ```
 
-This guide needs release **v0.4.0 or later**: in v0.3.1 and earlier, questions only run on a bench that has a `dockethand` queue (section 6), and the setup checklist and the usage workspace on a site without the demo data are missing.
+This guide needs release **v0.4.0 or later**: in v0.3.1 and earlier, questions only run on a bench that has a `dockethand` queue (section 6), and the setup checklist and the usage workspace on a site without the demo data are missing. Prefer v0.4.1 or later: v0.4.0 leaves a marker behind when it is uninstalled, so installing it again starts with empty allowlists (section 10).
 
 - `bench exclude-app dockethand` matters: a tag leaves the app on no branch, and `bench update` stops with an error when it tries to pull an app that is on no branch, after it has pulled Frappe and ERPNext and before it installs requirements, builds and migrates. Excluded, Dockethand stays at the release you chose while `bench update` keeps working for the other apps; requirements, builds and migrations still include it. Section 10 covers moving to a newer release.
 
