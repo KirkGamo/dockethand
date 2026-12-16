@@ -73,12 +73,12 @@ def trace_heat(tool_input: TraceHeatInput, ctx: ToolContext) -> ToolResult:
 	if len(given) != 1:
 		raise ToolError(
 			"Give exactly one of heat, work_order, project or item.",
-			summary=_("Could not trace: give one heat, work order, project or item"),
+			summary=_("Could not trace: give one batch, work order, project or item"),
 		)
 	key, text = next(iter(given.items()))
 	today = site_today(ctx.now)
 	left_out = LeftOut()
-	with expected_failures(_("heats")):
+	with expected_failures(_("batches")):
 		require(*CORE)
 		match key:
 			case "heat":
@@ -151,15 +151,16 @@ def find_heat(text: str) -> dict[str, Any]:
 	if len(rows) == 1:
 		return rows[0]
 	if not rows:
+		# A site whose batches carry a mill certificate (the demo's custom field) numbers them from it.
+		check = "the number on the mill certificate" if "mill_certificate" in columns else "the batch ID"
 		raise ToolError(
-			f"No heat has a number containing {text!r}. Heats are ERPNext batches; check the number on "
-			"the mill certificate with the user.",
-			summary=_("Could not find heat {0}").format(text),
+			f"No batch has an ID containing {text!r}. Check {check} with the user.",
+			summary=_("Could not find batch {0}").format(text),
 		)
 	options = "; ".join(f"{row['name']} ({row.get('item')})" for row in rows)
 	raise ToolError(
-		f"Several heats match {text!r}: {options}. Ask the user which one they mean.",
-		summary=_("Found several heats matching {0}").format(text),
+		f"Several batches match {text!r}: {options}. Ask the user which one they mean.",
+		summary=_("Found several batches matching {0}").format(text),
 	)
 
 

@@ -456,8 +456,23 @@ def test_batch_off_the_allowlist_is_refused(fake: types.ModuleType) -> None:
 
 
 def test_an_unknown_heat_is_refused_with_what_to_check(fake: types.ModuleType) -> None:
-	with pytest.raises(ToolError, match="No heat has a number containing 'XY99999'"):
+	# The demo's batches carry a mill certificate, so the number to check is the one on it.
+	with pytest.raises(ToolError) as refused:
 		_trace(heat="XY99999")
+	assert str(refused.value) == (
+		"No batch has an ID containing 'XY99999'. Check the number on the mill certificate with the user."
+	)
+
+
+def test_on_a_site_without_certificates_an_unknown_batch_is_refused_in_batch_words(
+	fake: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	plain = type("PlainMeta", (Meta,), {"has_field": lambda self, name: False})
+	monkeypatch.setattr(fake, "get_meta", plain)
+	with pytest.raises(ToolError) as refused:
+		_trace(heat="XY99999")
+	assert str(refused.value) == "No batch has an ID containing 'XY99999'. Check the batch ID with the user."
+	assert refused.value.summary == "Could not find batch XY99999"
 
 
 def test_exactly_one_input_is_needed(fake: types.ModuleType) -> None:

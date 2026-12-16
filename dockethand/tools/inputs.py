@@ -155,20 +155,20 @@ class TraceHeatInput(_Input):
 	heat: str | None = Field(
 		default=None,
 		max_length=140,
-		description="A heat number (the batch ID on the mill certificate) to trace forward.",
+		description="A batch ID (an ERPNext Batch) to trace forward.",
 	)
 	work_order: str | None = Field(
-		default=None, max_length=140, description="A work order ID, to list the heats it used."
+		default=None, max_length=140, description="A work order ID, to list the batches it used."
 	)
 	project: str | None = Field(
 		default=None,
 		max_length=140,
-		description="A project ID or name, to list the heats its work orders used.",
+		description="A project ID or name, to list the batches its work orders used.",
 	)
 	item: str | None = Field(
 		default=None,
 		max_length=140,
-		description="An item code: for a steel section, its heats in stock; for a made item, the heats used.",
+		description="An item code: for a batch-tracked item, its batches in stock; for a made item, the batches used.",
 	)
 
 
@@ -402,13 +402,13 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
 	ToolDef(
 		name="trace_heat",
 		description=(
-			"Trace steel by heat number (an ERPNext batch): from a heat, its certificate, source, stock "
-			"and the work orders, projects and deliveries that used it; from a work order, project or "
-			"item, the heats that went in. Use it for recalls and 'where did this steel go'. Give one input. "
+			"Trace a batch (an ERPNext Batch): from a batch, any certificate recorded on it, its source, "
+			"stock and the work orders, projects and deliveries that used it; from a work order, project or "
+			"item, the batches that went in. Use it for recalls and 'where did this batch go'. Give one input. "
 			"Say in one sentence what the result's left_out or not_counted says was not shown."
 		),
 		input_model=TraceHeatInput,
-		activity=N_("Tracing steel by heat number"),
+		activity=N_("Tracing a batch"),
 	),
 	ToolDef(
 		name="search_records",
@@ -455,7 +455,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
 		description=(
 			"Prepare a draft purchase order for the user to sign off. Use it when the user asks to order "
 			"or buy, or agrees to your offer, and call it straight away: it finds items, supplier, price, "
-			"warehouse, date and GST itself. Give the supplier (empty for the usual one), items and "
+			"warehouse, date and tax itself. Give the supplier (empty for the usual one), items and "
 			"quantities; leave rates and dates empty unless the user gave them. Nothing is written until "
 			"the user signs it off."
 		),
@@ -467,7 +467,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
 		name="propose_quotation",
 		description=(
 			"Prepare a draft quotation for a customer for the user to sign off. Use it when the user asks "
-			"to quote or price up, and call it straight away: it finds the customer, items, prices and GST "
+			"to quote or price up, and call it straight away: it finds the customer, items, prices and tax "
 			"itself. Give the customer, items and quantities, delivery true to include delivery, and "
 			"valid_days if they said. Leave rates empty unless the user gave them. Nothing is written until "
 			"the user signs it off."
