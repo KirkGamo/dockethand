@@ -16,6 +16,7 @@
 					v-if="!turns.length"
 					:prompts="prompts"
 					:configured="configured"
+					:none="no_prompts"
 					@prompt="(text) => $emit('prompt', text)"
 				/>
 				<ConversationTurn
@@ -58,6 +59,7 @@ export default {
 		turns: { type: Array, required: true },
 		prompts: { type: Array, default: () => [] },
 		configured: { type: Boolean, default: true },
+		no_prompts: { type: Boolean, default: false },
 		now: { type: Number, required: true },
 		busy: { type: Boolean, default: false },
 		requests: { type: Object, default: () => ({}) },

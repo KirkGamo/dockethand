@@ -36,6 +36,12 @@ export function settle_prompts(ui, key, response) {
 	return true;
 }
 
+// The server answered and no suggestion applies to this user: the empty panel says why, rather than
+// show nothing. Not while the prompts load, and not after a failed fetch.
+export function no_prompts(ui) {
+	return ui.prompts_status === "ready" && Array.isArray(ui.prompts) && ui.prompts.length === 0;
+}
+
 // The page's prompts no longer apply (the chip was removed): the next empty panel fetches again.
 export function forget_prompts(ui) {
 	ui.prompts_for = null;

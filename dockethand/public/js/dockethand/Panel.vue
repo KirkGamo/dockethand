@@ -35,6 +35,7 @@
 				:turns="state.turns"
 				:prompts="ui.prompts || []"
 				:configured="configured"
+				:no_prompts="no_suggestions"
 				:now="ui.now"
 				:busy="busy"
 				:requests="state.action_requests"
@@ -76,6 +77,7 @@
 import { nextTick } from "vue";
 import * as store from "./store.js";
 import { is_busy } from "./turns.js";
+import { no_prompts } from "./prompts.js";
 import PanelHeader from "./components/PanelHeader.vue";
 import ContextChip from "./components/ContextChip.vue";
 import MessageList from "./components/MessageList.vue";
@@ -124,6 +126,9 @@ export default {
 		},
 		show_chip() {
 			return Boolean(ui.page && ui.page_label && !ui.page_removed);
+		},
+		no_suggestions() {
+			return no_prompts(this.ui);
 		},
 		configured() {
 			const boot = (window.frappe && frappe.boot && frappe.boot.dockethand) || {};
