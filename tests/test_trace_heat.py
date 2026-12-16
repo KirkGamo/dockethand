@@ -15,6 +15,7 @@ from dockethand.agent.tooling import ToolError
 from dockethand.tools import tracing
 from dockethand.tools.inputs import TraceHeatInput
 from tests.test_domain_handlers import Meta, _conditions, _ctx, _matches
+from tests.test_generic_wording import trade_words
 
 YARD, WIP = "Raw Steel Yard - TRS", "Fabrication WIP - TRS"
 HEAT, OTHER = "HR24117", "KP41902"
@@ -460,19 +461,8 @@ def test_an_unknown_heat_is_refused_with_what_to_check(fake: types.ModuleType) -
 	with pytest.raises(ToolError) as refused:
 		_trace(heat="XY99999")
 	assert str(refused.value) == (
-		"No batch has an ID containing 'XY99999'. Check the number on the mill certificate with the user."
+		"No heat has an ID containing 'XY99999'. Check the number on the mill certificate with the user."
 	)
-
-
-def test_on_a_site_without_certificates_an_unknown_batch_is_refused_in_batch_words(
-	fake: types.ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	plain = type("PlainMeta", (Meta,), {"has_field": lambda self, name: False})
-	monkeypatch.setattr(fake, "get_meta", plain)
-	with pytest.raises(ToolError) as refused:
-		_trace(heat="XY99999")
-	assert str(refused.value) == "No batch has an ID containing 'XY99999'. Check the batch ID with the user."
-	assert refused.value.summary == "Could not find batch XY99999"
 
 
 def test_exactly_one_input_is_needed(fake: types.ModuleType) -> None:
@@ -555,3 +545,151 @@ def test_too_many_manufacture_entries_says_later_ones_are_not_counted(
 	content = _trace(item="PF-18").content
 	assert "Only the oldest 1 manufacture entries" in content["not_counted"]
 	assert "later manufacture entries are not counted" in content["not_counted"]
+
+
+# A site without the demo: Batch has no mill, certificate or grade fields, and no name speaks of
+# steel. The same story is told in batch words, and nothing of the demo's trade is said.
+
+PLAIN_NAMES = {
+	"Raw Steel Yard - TRS": "Main Stores - TRS",
+	"Kaimai Steel Distributors Ltd": "Kaimai Distributors Ltd",
+}
+
+
+def _plain(value: Any) -> Any:
+	if isinstance(value, dict):
+		return {
+			key: _plain(item)
+			for key, item in value.items()
+			if key not in ("mill", "mill_certificate", "steel_grade")
+		}
+	if isinstance(value, list):
+		return [_plain(item) for item in value]
+	return PLAIN_NAMES.get(value, value) if isinstance(value, str) else value
+
+
+class PlainMeta(Meta):
+	def has_field(self, name: str) -> bool:
+		return name not in ("mill", "mill_certificate", "steel_grade")
+
+
+@pytest.fixture
+def plain(fake: types.ModuleType) -> types.ModuleType:
+	fake.tables = _plain(fake.tables)
+	fake.get_meta = PlainMeta
+	return fake
+
+
+def _values(value: Any) -> list[str]:
+	if isinstance(value, dict):
+		return [text for item in value.values() for text in _values(item)]
+	if isinstance(value, list):
+		return [text for item in value for text in _values(item)]
+	return [str(value)]
+
+
+def _said(result: Any) -> str:
+	"""Everything a trace says to the model or the panel. The result's keys (`heat`, `heats`) are
+	part of the tool contract, like the input field `heat`, and are not words anyone reads."""
+	return " ".join([*_values(result.content), result.summary])
+
+
+def _refusal(**given: str) -> ToolError:
+	with pytest.raises(ToolError) as refused:
+		_trace(**given)
+	return refused.value
+
+
+def test_a_plain_site_traces_a_batch_forward_in_batch_words(plain: types.ModuleType) -> None:
+	result = _trace(heat="hr 24117")
+	content = result.content
+	assert content["key_facts"][0] == "Batch HR24117 is 360UB45, made on 14 Jun."
+	assert content["key_facts"][-1] == "240 m received = 120.8 m used in 2 work orders + 119.2 m in stock."
+	assert content["summary"] == (
+		"Batch HR24117 (360UB45): 240 m received, 120.8 m used in 2 work orders, 119.2 m in stock."
+	)
+	assert result.summary == "Traced batch HR24117: 119.2 m in stock, used in 2 work orders"
+	assert content["deliveries_note"].startswith("The deliveries are those of the work order's sales order")
+	assert "mill_certificate" not in content
+	assert trade_words(_said(result)) == [], _said(result)
+
+
+def test_a_plain_site_traces_a_work_order_and_a_project_back_to_their_batches(
+	plain: types.ModuleType,
+) -> None:
+	result = _trace(work_order="WO-12")
+	content = result.content
+	assert content["summary"] == "2 batches went into work order WO-12: 360UB45 112.8 m, 410UB54 74.4 m."
+	assert content["display"]["columns"] == ["Batch", "Item", "Used"]
+	assert content["display"]["rows"] == [[HEAT, "360UB45", "112.8 m"], [OTHER, "410UB54", "74.4 m"]]
+	assert "batch HR24117 of 360UB45, 112.8 m" in content["key_facts"][1]
+	assert all("mill_certificate" not in row for row in content["heats"])
+	assert result.summary == "Traced work order WO-12: 2 batches"
+	project = _trace(project="Harbour")
+	assert project.content["summary"].startswith("2 batches went into project Harbour Warehouse (PROJ-0003)")
+	for traced in (result, project):
+		assert trade_words(_said(traced)) == [], _said(traced)
+
+
+def test_a_plain_site_traces_an_item_in_batch_words(plain: types.ModuleType) -> None:
+	made = _trace(item="PF-18")
+	assert made.content["summary"].startswith("2 batches went into item PF-18, in 2 work orders")
+	stocked = _trace(item="360UB45")
+	assert stocked.content["summary"] == "1 batch of 360UB45 in stock, 119.2 m in all."
+	assert stocked.content["key_facts"][1] == "Batch HR24117: 119.2 m in Main Stores - TRS."
+	assert stocked.content["display"]["columns"] == ["Batch", "Where", "Quantity"]
+	assert stocked.content["display"]["rows"] == [[HEAT, "Main Stores - TRS", "119.2 m"]]
+	assert stocked.summary == "Traced 360UB45: 1 batch in stock"
+	for traced in (made, stocked):
+		assert trade_words(_said(traced)) == [], _said(traced)
+
+
+def test_a_plain_site_says_what_was_not_counted_in_batch_words(
+	plain: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	monkeypatch.setattr(_heats_module(), "MOVEMENT_LIMIT", 3)
+	forward = _trace(heat=HEAT)
+	assert "This batch has more than 3 movements" in forward.content["not_counted"]
+	section = _trace(item="360UB45")
+	assert "each batch's quantity is its batch balance" in section.content["not_counted"]
+	monkeypatch.setattr(_heats_module(), "ENTRY_LIMIT", 1)
+	backward = _trace(item="PF-18")
+	assert "batches used by later manufacture entries are not counted" in backward.content["not_counted"]
+	for traced in (forward, section, backward):
+		assert trade_words(_said(traced)) == [], _said(traced)
+
+
+def test_a_plain_site_finds_nothing_in_batch_words(plain: types.ModuleType) -> None:
+	plain.tables["Batch"] = [row for row in plain.tables["Batch"] if row["name"] != HEAT]
+	plain.tables["Serial and Batch Bundle"] = [
+		row for row in plain.tables["Serial and Batch Bundle"] if row["batch_no"] != HEAT
+	]
+	empty = _trace(item="360UB45")
+	assert empty.content["summary"] == "No batch of 360UB45 is in stock."
+	nothing = _trace(project="PROJ-0001")
+	assert (
+		nothing.content["summary"]
+		== "No batch-tracked stock was used in project Te Rapa Cold Store (PROJ-0001)."
+	)
+	for traced in (empty, nothing):
+		assert trade_words(_said(traced)) == [], _said(traced)
+
+
+def test_a_plain_site_refuses_in_batch_words(plain: types.ModuleType) -> None:
+	unknown = _refusal(heat="XY99999")
+	assert str(unknown) == "No batch has an ID containing 'XY99999'. Check the batch ID with the user."
+	assert unknown.summary == "Could not find batch XY99999"
+	plain.tables["Batch"].append({**plain.tables["Batch"][0], "name": "HR24118"})
+	several = _refusal(heat="HR2411")
+	assert str(several).startswith("Several batches match 'HR2411'")
+	assert several.summary == "Found several batches matching HR2411"
+	untracked = _refusal(item="PF-24")
+	assert str(untracked).startswith("PF-24 is not tracked by batch: batch tracking is off for it")
+	assert untracked.summary == "Could not trace item PF-24: not batch-tracked"
+	no_input = _refusal()
+	assert no_input.summary == "Could not trace: give one batch, work order, project or item"
+	plain.readable.discard("Batch")
+	refused = _refusal(heat=HEAT)
+	for error in (unknown, several, untracked, no_input, refused):
+		said = f"{error} {error.summary}"
+		assert trade_words(said.replace("heat, work_order", "")) == [], said

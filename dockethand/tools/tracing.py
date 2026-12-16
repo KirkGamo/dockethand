@@ -206,6 +206,50 @@ def on_hand_by_heat(movements: Iterable[Movement]) -> dict[str, dict[str, float]
 
 
 @dataclass(frozen=True)
+class Words:
+	"""How an answer names a batch. The demo's batches are heats of steel with a mill certificate
+	(custom fields on Batch); any other site's are batches, with no certificate."""
+
+	one: str
+	many: str
+	heading: str
+	# The heading over the item a batch is of.
+	item_heading: str
+	# What a batch backward trace found none of: "No <tracked> was used in ...".
+	tracked: str
+	# The certificate a batch carries, and its heading; None where batches carry none.
+	certificate: str | None
+	certificate_heading: str | None
+
+	def name(self, batch: str) -> str:
+		""" "Heat HR24117", "Batch B-0001"."""
+		return f"{self.one.capitalize()} {batch}"
+
+	def count(self, number: int) -> str:
+		return domain.plural(number, self.one, self.many)
+
+
+HEAT_WORDS = Words(
+	one="heat",
+	many="heats",
+	heading="Heat",
+	item_heading="Section",
+	tracked="steel tracked by heat",
+	certificate="mill certificate",
+	certificate_heading="Mill certificate",
+)
+BATCH_WORDS = Words(
+	one="batch",
+	many="batches",
+	heading="Batch",
+	item_heading="Item",
+	tracked="batch-tracked stock",
+	certificate=None,
+	certificate_heading=None,
+)
+
+
+@dataclass(frozen=True)
 class HeatInfo:
 	"""What the Batch says about a heat."""
 
@@ -231,20 +275,24 @@ class WorkOrderInfo:
 	deliveries: tuple[tuple[str, str, date | None], ...] = ()
 
 
-def describe_heat(info: HeatInfo, today: date | None = None) -> str:
+def describe_heat(info: HeatInfo, today: date | None = None, words: Words = HEAT_WORDS) -> str:
 	"""One sentence on what a heat is and where its certificate is from."""
-	what = f"Heat {info.heat} is {info.item}" + (
+	what = f"{words.name(info.heat)} is {info.item}" + (
 		f" ({info.item_name})" if info.item_name and info.item_name != info.item else ""
 	)
 	parts = [what]
+	if words.certificate is None:
+		if info.cast_on:
+			parts.append(f"made on {domain.show_date(info.cast_on, today)}")
+		return ", ".join(parts) + "."
 	if info.mill:
 		parts.append(
 			f"cast by {info.mill}" + (f" on {domain.show_date(info.cast_on, today)}" if info.cast_on else "")
 		)
 	if info.certificate:
-		parts.append(f"mill certificate {info.certificate}")
+		parts.append(f"{words.certificate} {info.certificate}")
 	else:
-		parts.append("no mill certificate number is recorded")
+		parts.append(f"no {words.certificate} number is recorded")
 	if info.grade:
 		parts.append(info.grade)
 	return ", ".join(parts) + "."
@@ -374,6 +422,7 @@ def used_heats_fact(
 	infos: Mapping[str, HeatInfo],
 	work: WorkOrderInfo | None,
 	project: str | None,
+	words: Words = HEAT_WORDS,
 ) -> str:
 	"""One work order and the heats it used: "MFG-WO-2026-00013 (6 PF-18, Harbour Warehouse) used
 	heat HR24117 of 360UB45, 112.8 m, certificate HR-MTC-58202; ..." """
@@ -389,14 +438,16 @@ def used_heats_fact(
 	for heat, qty in heats.items():
 		info = infos.get(heat)
 		unit = info.unit if info else None
-		part = f"heat {heat}" + (f" of {info.item}" if info else "") + f", {domain.show_qty(qty, unit)}"
-		part += f", certificate {certificate_label(info)}" if info else ""
+		part = (
+			f"{words.one} {heat}" + (f" of {info.item}" if info else "") + f", {domain.show_qty(qty, unit)}"
+		)
+		part += f", certificate {certificate_label(info)}" if info and words.certificate else ""
 		parts.append(part)
 	return f"Work order {label} used " + "; ".join(parts) + "."
 
 
 def backward_display(
-	used: Mapping[str, Mapping[str, float]], infos: Mapping[str, HeatInfo]
+	used: Mapping[str, Mapping[str, float]], infos: Mapping[str, HeatInfo], words: Words = HEAT_WORDS
 ) -> dict[str, Any]:
 	"""One row per heat, added up across the work orders."""
 	totals: dict[str, float] = defaultdict(float)
@@ -406,23 +457,31 @@ def backward_display(
 	rows = []
 	for heat, qty in sorted(totals.items(), key=lambda pair: (-pair[1], pair[0])):
 		info = infos.get(heat)
-		rows.append(
-			[
-				heat,
-				info.item if info else "",
-				domain.show_qty(qty, info.unit if info else None),
-				certificate_label(info),
-			]
-		)
-	return domain.display(["Heat", "Section", "Used", "Mill certificate"], rows)
+		row = [heat, info.item if info else "", domain.show_qty(qty, info.unit if info else None)]
+		rows.append([*row, certificate_label(info)] if words.certificate_heading else row)
+	return domain.display(_headings(words, words.heading, words.item_heading, "Used"), rows)
 
 
-def stock_display(stock: Mapping[str, Mapping[str, float]], infos: Mapping[str, HeatInfo]) -> dict[str, Any]:
+def stock_display(
+	stock: Mapping[str, Mapping[str, float]], infos: Mapping[str, HeatInfo], words: Words = HEAT_WORDS
+) -> dict[str, Any]:
 	rows = []
 	for heat, places in stock.items():
 		info = infos.get(heat)
 		for warehouse, qty in places.items():
-			rows.append(
-				[heat, warehouse, domain.show_qty(qty, info.unit if info else None), certificate_label(info)]
-			)
-	return domain.display(["Heat", "Where", "Quantity", "Mill certificate"], rows)
+			row = [heat, warehouse, domain.show_qty(qty, info.unit if info else None)]
+			rows.append([*row, certificate_label(info)] if words.certificate_heading else row)
+	return domain.display(_headings(words, words.heading, "Where", "Quantity"), rows)
+
+
+def stock_heat_fact(heat: str, where: str, info: HeatInfo | None, words: Words = HEAT_WORDS) -> str:
+	"""One batch of an item in stock: "Heat HR24117: 119.2 m in Raw Steel Yard - TRS; certificate
+	HR-MTC-58202 from Hokianga Rolling Mills Ltd." """
+	if words.certificate is None:
+		return f"{words.name(heat)}: {where}."
+	source = f" from {info.mill}" if info and info.mill else ""
+	return f"{words.name(heat)}: {where}; certificate {certificate_label(info)}{source}."
+
+
+def _headings(words: Words, *headings: str) -> list[str]:
+	return [*headings, words.certificate_heading] if words.certificate_heading else list(headings)

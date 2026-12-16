@@ -1,8 +1,9 @@
-"""trace_heat: steel traced by heat number, forward from a heat and back from what it went into.
+"""trace_heat: a batch traced forward, and back from what it went into.
 
-A heat is an ERPNext Batch; its movements are the entries of Serial and Batch Bundles, and the stock
-entries they belong to say which work order consumed it. The figures are worked out in
-`dockethand.tools.tracing`.
+The tool is named for the demo, where each batch is a heat of steel with a mill certificate; its
+answers name batches as the site does (`site_words`). A heat is an ERPNext Batch; its movements are
+the entries of Serial and Batch Bundles, and the stock entries they belong to say which work order
+consumed it. The figures are worked out in `dockethand.tools.tracing`.
 
 - Forward, from a heat: what it is (item, mill, certificate, grade), where it came from, where it is
   now by warehouse, and which work orders used it, for which projects, and where their output went.
@@ -36,6 +37,7 @@ from dockethand.tools.base import (
 )
 from dockethand.tools.inputs import TraceHeatInput
 from dockethand.tools.shaping import list_route, render_condition
+from dockethand.translate import N_
 
 CORE = ("Batch", "Serial and Batch Bundle", "Stock Entry")
 BATCH_FIELDS = ["name", "item", "item_name", "stock_uom", "supplier", "manufacturing_date", "batch_qty"]
@@ -62,27 +64,52 @@ MOVEMENT_LIMIT = 500
 ENTRY_LIMIT = 200
 MAX_FACTS = 8
 MAX_DELIVERIES = 2
-DELIVERIES_NOTE = (
-	"Finished items are not tracked by heat, so the deliveries are those of the work order's sales "
-	"order for the item it made, on or after the work order finished."
+DELIVERIES = (
+	"the deliveries are those of the work order's sales order for the item it made, on or after the "
+	"work order finished."
 )
+# Finished frames carry no heat on the demo; on another site a made item may be batch-tracked, so
+# the note says only where the deliveries come from.
+DELIVERIES_NOTES = {
+	tracing.HEAT_WORDS: f"Finished items are not tracked by heat, so {DELIVERIES}",
+	tracing.BATCH_WORDS: DELIVERIES[0].upper() + DELIVERIES[1:],
+}
+# What the panel shows, as whole sentences for each way of naming a batch (tracing.Words).
+SUMMARIES = {
+	tracing.HEAT_WORDS: {
+		"label": N_("heats"),
+		"no_input": N_("Could not trace: give one heat, work order, project or item"),
+		"not_found": N_("Could not find heat {0}"),
+		"several": N_("Found several heats matching {0}"),
+		"traced": N_("Traced heat {0}: {1} in stock, used in {2}"),
+		"untracked": N_("Could not trace {0}: not tracked by heat"),
+	},
+	tracing.BATCH_WORDS: {
+		"label": N_("batches"),
+		"no_input": N_("Could not trace: give one batch, work order, project or item"),
+		"not_found": N_("Could not find batch {0}"),
+		"several": N_("Found several batches matching {0}"),
+		"traced": N_("Traced batch {0}: {1} in stock, used in {2}"),
+		"untracked": N_("Could not trace {0}: not batch-tracked"),
+	},
+}
 
 
 def trace_heat(tool_input: TraceHeatInput, ctx: ToolContext) -> ToolResult:
+	words = site_words()
 	given = {key: value.strip() for key, value in tool_input.model_dump().items() if value and value.strip()}
 	if len(given) != 1:
 		raise ToolError(
-			"Give exactly one of heat, work_order, project or item.",
-			summary=_("Could not trace: give one batch, work order, project or item"),
+			"Give exactly one of heat, work_order, project or item.", summary=_say(words, "no_input")
 		)
 	key, text = next(iter(given.items()))
 	today = site_today(ctx.now)
 	left_out = LeftOut()
-	with expected_failures(_("batches")):
+	with expected_failures(SUMMARIES[words]["label"]):
 		require(*CORE)
 		match key:
 			case "heat":
-				result = _forward(text, today, left_out)
+				result = _forward(text, today, left_out, words)
 			case "work_order":
 				require("Work Order")
 				order = find_record("Work Order", text)
@@ -92,6 +119,7 @@ def trace_heat(tool_input: TraceHeatInput, ctx: ToolContext) -> ToolResult:
 					(_("Work order"), order["name"]),
 					today,
 					left_out,
+					words,
 					one_order=True,
 				)
 			case "project":
@@ -104,16 +132,30 @@ def trace_heat(tool_input: TraceHeatInput, ctx: ToolContext) -> ToolResult:
 					(_("Project"), project["name"]),
 					today,
 					left_out,
+					words,
 				)
 			case _:
 				require("Item")
-				result = _from_item(text, today, left_out)
+				result = _from_item(text, today, left_out, words)
 	if note := left_out.note():
 		result.content["left_out"] = note
 	return result
 
 
 # Reading
+
+
+def site_words() -> tracing.Words:
+	"""How this site's answers name a batch: the demo's heat words where Batch carries its mill
+	certificate field (added by the demo seed), batch words anywhere else. The one switch for the
+	tool's wording."""
+	return (
+		tracing.HEAT_WORDS if frappe.get_meta("Batch").has_field("mill_certificate") else tracing.BATCH_WORDS
+	)
+
+
+def _say(words: tracing.Words, key: str, *values: Any) -> str:
+	return _(SUMMARIES[words][key]).format(*values)
 
 
 def _batch_columns() -> list[str]:
@@ -135,7 +177,7 @@ def _heat_info(row: dict[str, Any]) -> tracing.HeatInfo:
 	)
 
 
-def find_heat(text: str) -> dict[str, Any]:
+def find_heat(text: str, words: tracing.Words) -> dict[str, Any]:
 	"""The heat the user meant: the exact batch ID, then the ID with spaces and dashes dropped, then
 	the one batch whose ID contains it."""
 	columns = _batch_columns()
@@ -151,16 +193,15 @@ def find_heat(text: str) -> dict[str, Any]:
 	if len(rows) == 1:
 		return rows[0]
 	if not rows:
-		# A site whose batches carry a mill certificate (the demo's custom field) numbers them from it.
-		check = "the number on the mill certificate" if "mill_certificate" in columns else "the batch ID"
+		check = f"the number on the {words.certificate}" if words.certificate else "the batch ID"
 		raise ToolError(
-			f"No batch has an ID containing {text!r}. Check {check} with the user.",
-			summary=_("Could not find batch {0}").format(text),
+			f"No {words.one} has an ID containing {text!r}. Check {check} with the user.",
+			summary=_say(words, "not_found", text),
 		)
 	options = "; ".join(f"{row['name']} ({row.get('item')})" for row in rows)
 	raise ToolError(
-		f"Several batches match {text!r}: {options}. Ask the user which one they mean.",
-		summary=_("Found several batches matching {0}").format(text),
+		f"Several {words.many} match {text!r}: {options}. Ask the user which one they mean.",
+		summary=_say(words, "several", text),
 	)
 
 
@@ -284,8 +325,8 @@ def _work_orders(
 # Answers
 
 
-def _forward(text: str, today: date, left_out: LeftOut) -> ToolResult:
-	row = find_heat(text)
+def _forward(text: str, today: date, left_out: LeftOut, words: tracing.Words) -> ToolResult:
+	row = find_heat(text, words)
 	info = _heat_info(row)
 	moves, complete = _movements([["Serial and Batch Entry", "batch_no", "=", info.heat]])
 	moves = [move for move in moves if move.heat == info.heat]
@@ -297,7 +338,7 @@ def _forward(text: str, today: date, left_out: LeftOut) -> ToolResult:
 		result.on_hand = {tracing.ALL_WAREHOUSES: total} if total > domain.TOLERANCE else {}
 	works, orders = _work_orders({use.work_order: use.finished for use in result.used}, left_out)
 
-	fixed = [tracing.describe_heat(info, today)]
+	fixed = [tracing.describe_heat(info, today, words)]
 	fixed += [tracing.arrival_fact(arrival, info, today) for arrival in result.received[:2]]
 	fixed.append(tracing.stock_fact(result, info.unit))
 	closing = [fact for fact in (tracing.other_fact(result, info.unit, today),) if fact]
@@ -313,7 +354,7 @@ def _forward(text: str, today: date, left_out: LeftOut) -> ToolResult:
 		)
 		uses = [*uses[: room - 1], more]
 	headline = (
-		f"Heat {info.heat} ({info.item}): {domain.show_qty(result.received_qty, info.unit)} received, "
+		f"{words.name(info.heat)} ({info.item}): {domain.show_qty(result.received_qty, info.unit)} received, "
 		f"{domain.show_qty(result.used_qty, info.unit)} used in "
 		f"{domain.plural(len(result.used), 'work order')}, "
 		f"{domain.show_qty(result.on_hand_qty, info.unit)} in stock."
@@ -324,20 +365,20 @@ def _forward(text: str, today: date, left_out: LeftOut) -> ToolResult:
 		"display": tracing.forward_display(result, info, works, today),
 		"heat": info.heat,
 		"item_code": info.item,
-		"mill_certificate": info.certificate,
+		**({"mill_certificate": info.certificate} if words.certificate else {}),
 		"work_orders": [
 			{"work_order": use.work_order, "project": use.project}
 			for use in result.used[: domain.DISPLAY_ROWS]
 		],
 	}
 	if any(work.deliveries for work in works.values()):
-		content["deliveries_note"] = DELIVERIES_NOTE
+		content["deliveries_note"] = DELIVERIES_NOTES[words]
 	if not complete:
 		content["not_counted"] = (
-			f"This heat has more than {MOVEMENT_LIMIT} movements and only the oldest {MOVEMENT_LIMIT} were "
+			f"This {words.one} has more than {MOVEMENT_LIMIT} movements and only the oldest {MOVEMENT_LIMIT} were "
 			"read, so the trace may be incomplete: later receipts and uses are not counted, and received, "
 			"used and in stock do not add up. The stock figure is the batch's own balance across all "
-			"warehouses. The heat's stock ledger in ERPNext has every movement."
+			f"warehouses. The {words.one}'s stock ledger in ERPNext has every movement."
 		)
 	refs: list[DocRef] = [doc_ref("Batch", row)]
 	by_name = {order["name"]: order for order in orders}
@@ -346,7 +387,9 @@ def _forward(text: str, today: date, left_out: LeftOut) -> ToolResult:
 	]
 	return ToolResult(
 		content=content,
-		summary=_("Traced heat {0}: {1} in stock, used in {2}").format(
+		summary=_say(
+			words,
+			"traced",
 			info.heat,
 			domain.show_qty(result.on_hand_qty, info.unit),
 			domain.plural(len(result.used), "work order"),
@@ -369,6 +412,7 @@ def _backward(
 	condition: tuple[str, str],
 	today: date,
 	left_out: LeftOut,
+	words: tracing.Words,
 	*,
 	one_order: bool = False,
 	refuse_if_none: str | None = None,
@@ -383,7 +427,7 @@ def _backward(
 		complete = complete and read_all
 	used = tracing.heats_used(moves, entries)
 	if not used and refuse_if_none:
-		raise ToolError(refuse_if_none, summary=_("Could not trace {0}: not tracked by heat").format(scope))
+		raise ToolError(refuse_if_none, summary=_say(words, "untracked", scope))
 	infos = {
 		name: _heat_info(row)
 		for name, row in _heats(sorted({h for heats in used.values() for h in heats})).items()
@@ -406,37 +450,43 @@ def _backward(
 	if used:
 		orders = "" if one_order else f", in {domain.plural(len(used), 'work order')}"
 		headline = (
-			f"{domain.plural(heat_count, 'heat')} went into {scope}{orders}: "
+			f"{words.count(heat_count)} went into {scope}{orders}: "
 			+ ", ".join(
 				f"{item} {domain.show_qty(qty, units.get(item))}" for item, qty in sorted(totals.items())
 			)
 			+ "."
 		)
 	else:
-		headline = f"No steel tracked by heat was used in {scope}."
+		headline = f"No {words.tracked} was used in {scope}."
 	facts = [headline]
 	for work_order, heats in list(used.items())[: MAX_FACTS - 1]:
 		facts.append(
-			tracing.used_heats_fact(work_order, heats, infos, works.get(work_order), projects.get(work_order))
+			tracing.used_heats_fact(
+				work_order, heats, infos, works.get(work_order), projects.get(work_order), words
+			)
 		)
 	if len(used) > MAX_FACTS - 1:
 		facts[-1] = f"{domain.plural(len(used) - (MAX_FACTS - 2), 'more work order')} are in the table."
 	content: dict[str, Any] = {"summary": headline, "key_facts": facts}
 	if used:
-		content["display"] = tracing.backward_display(used, infos)
+		content["display"] = tracing.backward_display(used, infos, words)
 		content["heats"] = [
-			{"heat": name, "item": info.item, "mill_certificate": info.certificate}
+			{
+				"heat": name,
+				"item": info.item,
+				**({"mill_certificate": info.certificate} if words.certificate else {}),
+			}
 			for name, info in list(infos.items())[: domain.DISPLAY_ROWS]
 		]
 	if not complete:
 		content["not_counted"] = (
 			f"Only the oldest {ENTRY_LIMIT} manufacture entries and {MOVEMENT_LIMIT} movements were read, so "
-			"the answer may be incomplete: heats used by later manufacture entries are not counted."
+			f"the answer may be incomplete: {words.many} used by later manufacture entries are not counted."
 		)
 	batch_rows = _heats(list(infos)[: domain.MAX_REFS]) if infos else {}
 	return ToolResult(
 		content=content,
-		summary=_("Traced {0}: {1}").format(scope, domain.plural(heat_count, "heat")),
+		summary=_("Traced {0}: {1}").format(scope, words.count(heat_count)),
 		trace=Trace(
 			doctype="Stock Entry",
 			report=None,
@@ -455,13 +505,13 @@ def _backward(
 	)
 
 
-def _from_item(text: str, today: date, left_out: LeftOut) -> ToolResult:
+def _from_item(text: str, today: date, left_out: LeftOut, words: tracing.Words) -> ToolResult:
 	code = one_item(text)["name"]
 	item = frappe.get_list(
 		"Item", filters={"name": code}, fields=["name", "item_name", "stock_uom", "has_batch_no"], limit=1
 	)[0]
 	if item.get("has_batch_no"):
-		return _item_stock(item)
+		return _item_stock(item, words)
 	return _backward(
 		_manufacture_entries(
 			[
@@ -473,14 +523,15 @@ def _from_item(text: str, today: date, left_out: LeftOut) -> ToolResult:
 		(_("Item made"), code),
 		today,
 		left_out,
+		words,
 		refuse_if_none=(
-			f"{code} is not tracked by heat: batch tracking is off for it in ERPNext, and nothing it was "
-			"made from carries a heat. Tell the user so."
+			f"{code} is not tracked by {words.one}: batch tracking is off for it in ERPNext, and nothing it "
+			f"was made from carries a {words.one}. Tell the user so."
 		),
 	)
 
 
-def _item_stock(item: dict[str, Any]) -> ToolResult:
+def _item_stock(item: dict[str, Any], words: tracing.Words) -> ToolResult:
 	"""The heats of a batch-tracked section that are in stock, with their certificates."""
 	code, unit = item["name"], item.get("stock_uom")
 	moves, complete = _movements([["item_code", "=", code]])
@@ -488,28 +539,27 @@ def _item_stock(item: dict[str, Any]) -> ToolResult:
 	infos = {name: _heat_info(row) for name, row in _heats(sorted(stock)).items()}
 	total = sum(sum(places.values()) for places in stock.values())
 	headline = (
-		f"{domain.plural(len(stock), 'heat')} of {code} in stock, {domain.show_qty(total, unit)} in all."
+		f"{words.count(len(stock))} of {code} in stock, {domain.show_qty(total, unit)} in all."
 		if stock
-		else f"No heat of {code} is in stock."
+		else f"No {words.one} of {code} is in stock."
 	)
 	facts = [headline]
 	for heat, places in list(stock.items())[: MAX_FACTS - 1]:
 		info = infos.get(heat)
 		where = ", ".join(f"{domain.show_qty(qty, unit)} in {warehouse}" for warehouse, qty in places.items())
-		source = f" from {info.mill}" if info and info.mill else ""
-		facts.append(f"Heat {heat}: {where}; certificate {tracing.certificate_label(info)}{source}.")
+		facts.append(tracing.stock_heat_fact(heat, where, info, words))
 	content: dict[str, Any] = {"summary": headline, "key_facts": facts, "item_code": code}
 	if stock:
-		content["display"] = tracing.stock_display(stock, infos)
+		content["display"] = tracing.stock_display(stock, infos, words)
 	if not complete:
 		content["not_counted"] = (
-			f"{code} has more than {MOVEMENT_LIMIT} movements, so each heat's quantity is its batch balance "
+			f"{code} has more than {MOVEMENT_LIMIT} movements, so each {words.one}'s quantity is its batch balance "
 			"across all warehouses, not split by warehouse."
 		)
 	batch_rows = _heats(list(stock)[: domain.MAX_REFS])
 	return ToolResult(
 		content=content,
-		summary=_("Traced {0}: {1} in stock").format(code, domain.plural(len(stock), "heat")),
+		summary=_("Traced {0}: {1} in stock").format(code, words.count(len(stock))),
 		trace=Trace(
 			doctype="Batch",
 			report=None,
