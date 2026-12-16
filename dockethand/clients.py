@@ -39,8 +39,7 @@ DEFAULT_SCRIPT: dict[str, Any] = {
 				},
 				{
 					"chunks": [
-						"Here is what is due for reordering, ",
-						"from the reorder levels above. ",
+						"That is what the reorder levels show. ",
 						"This answer is scripted: Dockethand is in scripted mode and called no model.",
 					]
 				},
