@@ -25,6 +25,7 @@ from typing import Any
 
 import frappe
 import frappe.client
+from frappe.model import get_permitted_fields
 from frappe.utils.password import set_encrypted_password
 
 import dockethand.readiness as readiness
@@ -1806,7 +1807,7 @@ CLOSED_ADDRESS = "http://127.0.0.1:9/v1"
 
 def _connection_test_post_only() -> str:
 	methods = frappe.allowed_http_methods_for_whitelisted_func.get(connection.test_connection)
-	expect(methods == ["POST"], f"accepted methods {methods}")
+	expect(list(methods or ()) == ["POST"], f"accepted methods {methods}")
 	return "POST only"
 
 
@@ -1837,14 +1838,16 @@ def _connection_test_shows_no_key() -> str:
 
 def _setup_fields_hidden() -> str:
 	"""A Dockethand User reads their own turns, but not which set-up problem ended one, nor the
-	fingerprint of the settings it ran with."""
+	fingerprint of the settings it ran with: neither field is among those they may read, and filtering
+	on either is refused (a filter would reveal a value without selecting it)."""
+	readable = set(get_permitted_fields(TURN, user=frappe.session.user))
 	for field in ("setup_problem", "setup_fingerprint"):
-		raises(frappe.PermissionError, lambda field=field: frappe.get_list(TURN, fields=["name", field]))
+		expect(field not in readable, f"{field} is readable")
 		raises(
 			frappe.PermissionError,
 			lambda field=field: frappe.get_list(TURN, filters={field: ["is", "set"]}, pluck="name"),
 		)
-	return "PermissionError for both fields"
+	return "neither field readable, filters refused"
 
 
 def readiness_checks() -> list[Check]:
