@@ -12,7 +12,15 @@ from typing import Any, Final
 import anthropic
 
 from dockethand.agent.llm import (
+	ADDRESS_NOT_FOUND,
+	KEY_REJECTED,
+	MODEL_NOT_FOUND,
+	RATE_LIMITED,
+	UNEXPECTED,
+	UNREACHABLE,
+	WORKS,
 	AssistantTurn,
+	ConnectionCheck,
 	LLMNotConfigured,
 	LLMRateLimited,
 	LLMUnavailable,
@@ -30,6 +38,8 @@ DEFAULT_MODEL: Final = "claude-opus-5-5"
 DEFAULT_EFFORT: Final = "medium"
 # Passed explicitly so the SDK does not take a base URL from the environment.
 DEFAULT_BASE_URL: Final = "https://api.anthropic.com"
+# How long a connection check waits for its answer.
+CHECK_TIMEOUT: Final = 15.0
 # Streaming makes a generous limit safe from HTTP timeouts, so a cut-off reply is rare.
 MAX_OUTPUT_TOKENS: Final = 64_000
 # On a policy decline the API reruns the request on a fallback model it picks for the decline's category.
@@ -169,7 +179,7 @@ class AnthropicClient:
 			anthropic.NotFoundError,
 		) as error:
 			# Only the class and status: the error must never carry the key or request headers into a log.
-			raise LLMNotConfigured(_describe(error)) from None
+			raise LLMNotConfigured(_describe(error), reason=_setup_problem(error)) from None
 		except anthropic.APIConnectionError as error:
 			raise LLMUnavailable(type(error).__name__) from None
 		except anthropic.APIStatusError as error:
@@ -179,6 +189,35 @@ class AnthropicClient:
 				raise LLMRateLimited(_describe(error)) from None
 			raise
 		return _assistant_turn(final)
+
+	def check_connection(self, *, timeout: float = CHECK_TIMEOUT) -> ConnectionCheck:
+		"""Look the model up with the Models API: one request that generates no tokens, answered 401 or
+		403 for a key that is not accepted and 404 for a model the key cannot use."""
+		try:
+			self._client.models.retrieve(self.model, timeout=timeout)
+		except anthropic.RateLimitError as error:
+			return ConnectionCheck(RATE_LIMITED, _describe(error))
+		except (
+			anthropic.AuthenticationError,
+			anthropic.PermissionDeniedError,
+			anthropic.NotFoundError,
+		) as error:
+			return ConnectionCheck(_setup_problem(error), _describe(error))
+		except anthropic.APIConnectionError as error:
+			return ConnectionCheck(UNREACHABLE, type(error).__name__)
+		except anthropic.APIStatusError as error:
+			outcome = UNREACHABLE if error.status_code >= 500 else UNEXPECTED
+			return ConnectionCheck(outcome, _describe(error))
+		return ConnectionCheck(WORKS)
+
+
+def _setup_problem(error: anthropic.APIStatusError) -> str:
+	"""Which setup problem a 401, 403 or 404 stands for. The API's 404 for a model names it ("model:
+	…"); a base URL pointed at some other server answers 404 without that."""
+	if not isinstance(error, anthropic.NotFoundError):
+		return KEY_REJECTED
+	message = getattr(error, "api_message", None) or ""
+	return MODEL_NOT_FOUND if "model" in message.lower() else ADDRESS_NOT_FOUND
 
 
 def to_api_message(message: Message) -> dict[str, Any]:

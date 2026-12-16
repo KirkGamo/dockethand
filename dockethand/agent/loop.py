@@ -151,6 +151,9 @@ class TurnResult:
 	# Seconds until the provider takes requests again, for a turn that ended `rate_limited` and when the
 	# provider said; None otherwise.
 	retry_after: float | None = None
+	# For a turn that ended `not_configured`: which setup problem it was (`llm.SETUP_PROBLEMS`), when the
+	# client could tell. The user reads the same sentence either way; this is for administrators.
+	setup_problem: str | None = None
 	# False when the store did not record this ending because the turn was no longer running (or the
 	# store failed); no terminal event was sent for it then.
 	finished: bool = True
@@ -321,6 +324,7 @@ class _Turn:
 		self.activity: dict[str, dict[str, Any]] = {}
 		self.tool_rounds = 0
 		self.retry_after: float | None = None
+		self.setup_problem: str | None = None
 
 	def run(self) -> TurnOutcome:
 		if self.clock() >= self.deadline - start_margin(self.limits):
@@ -334,6 +338,7 @@ class _Turn:
 		except LLMNotConfigured as error:
 			self._log(f"Dockethand could not use the model for turn {self.turn_id}", str(error))
 			code = NOT_CONFIGURED
+			self.setup_problem = error.reason
 		except LLMUnavailable:
 			# A provider timeout that runs into the turn's deadline is the turn running out of time.
 			code = TIMEOUT if self._past_deadline() else MODEL_UNREACHABLE
@@ -576,6 +581,7 @@ class _Turn:
 			ended_at=self.clock(),
 			activity=tuple(self.activity.values()),
 			retry_after=self.retry_after,
+			setup_problem=self.setup_problem if code == NOT_CONFIGURED else None,
 		)
 		try:
 			applied = self.store.finish_turn(self.turn_id, result)

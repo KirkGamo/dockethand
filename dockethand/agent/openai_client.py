@@ -15,12 +15,19 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from dockethand.agent.llm import (
+	ADDRESS_NOT_FOUND,
+	KEY_REJECTED,
+	MODEL_NOT_FOUND,
+	UNEXPECTED,
+	WORKS,
 	AssistantTurn,
+	ConnectionCheck,
 	LLMNotConfigured,
 	LLMRateLimited,
 	LLMUnavailable,
@@ -30,6 +37,7 @@ from dockethand.agent.llm import (
 	ToolCallBlock,
 	ToolResultBlock,
 	Usage,
+	check_outcome,
 )
 from dockethand.agent.retry import WAIT_SLICE_SECONDS, with_retries
 from dockethand.agent.tooling import ToolSchema, canonical_json
@@ -38,6 +46,8 @@ from dockethand.agent.tooling import ToolSchema, canonical_json
 DAILY_QUOTA_RETRY_AFTER: Final = 3600.0
 # How long a request may take when the caller sets no deadline.
 NO_DEADLINE_TIMEOUT: Final = 600.0
+# How long a connection check waits for its answer.
+CHECK_TIMEOUT: Final = 15.0
 
 
 @dataclass(frozen=True)
@@ -59,6 +69,9 @@ class Provider:
 	strip_schema_keywords: frozenset[str] = frozenset()
 	refusal_reasons: frozenset[str] = frozenset({"content_filter"})
 	daily_reset_zone: str | None = None
+	# Whether the provider answers `GET models/{model}`. Without it a connection check lists the models
+	# and looks for this one, which more OpenAI-style servers support.
+	retrieves_models: bool = False
 
 
 # Checked against gemini-3.5-flash-lite: a pydantic schema with $defs, $ref, anyOf, const, format,
@@ -73,6 +86,7 @@ GEMINI: Final = Provider(
 	max_tokens=65_536,
 	refusal_reasons=frozenset({"content_filter", "safety", "prohibited_content", "blocklist", "spii"}),
 	daily_reset_zone="America/Los_Angeles",
+	retrieves_models=True,
 )
 # Any other OpenAI-style endpoint, such as a local Ollama server; the caller gives the base URL.
 GENERIC: Final = Provider(name="openai-compatible")
@@ -125,7 +139,9 @@ class OpenAICompatibleClient:
 		api_key = api_key.strip()
 		if not api_key.isascii() or any(c in api_key for c in "\r\n"):
 			# Said without the key: it must not reach a log, and httpx would fail on it with the key quoted.
-			raise LLMNotConfigured("the API key has characters an HTTP header cannot carry")
+			raise LLMNotConfigured(
+				"the API key has characters an HTTP header cannot carry", reason=KEY_REJECTED
+			)
 		self._api_key = api_key
 		self._sleep = sleep
 		self._monotonic = monotonic
@@ -302,11 +318,46 @@ class OpenAICompatibleClient:
 			if _is_daily_quota(error):
 				return LLMRateLimited(detail, retry_after=self._until_daily_reset())
 			return LLMRateLimited(detail, retry_after=_retry_delay(error, headers))
-		if status in (401, 403, 404) or (status == 400 and _is_key_error(error, message)):
-			return LLMNotConfigured(detail)
+		if status in (401, 403) or (status == 400 and _is_key_error(error, message)):
+			return LLMNotConfigured(detail, reason=KEY_REJECTED)
+		if status == 404:
+			# A wrong base URL answers 404 too, usually without an error object that names a model.
+			found = MODEL_NOT_FOUND if _names_model(error, message) else ADDRESS_NOT_FOUND
+			return LLMNotConfigured(detail, reason=found)
 		if status == 408 or status >= 500:
 			return LLMUnavailable(detail)
 		return ProviderError(detail)
+
+	def check_connection(self, *, timeout: float = CHECK_TIMEOUT) -> ConnectionCheck:
+		"""Make one request that generates nothing and say whether the key and model work.
+
+		Gemini answers `GET models/{model}` with 200, 404 for an unknown model, and 400 or 401 for a key
+		it does not accept. Other servers are asked for their model list, which is then searched for the
+		model, because not every one of them answers for a single model.
+		"""
+		base = self.url.removesuffix("/chat/completions")
+		single = self.provider.retrieves_models
+		url = f"{base}/models/{quote(self.model, safe='')}" if single else f"{base}/models"
+		try:
+			response = self._http.get(url, timeout=timeout, headers={"Accept": "application/json"})
+		except httpx.TransportError as error:
+			return check_outcome(LLMUnavailable(type(error).__name__))
+		body = _json(response.content)
+		if response.status_code >= 400:
+			return check_outcome(self.status_error(response.status_code, response.headers, body))
+		if not isinstance(body, Mapping):
+			# A web page rather than an API answer: the base URL points somewhere else.
+			return ConnectionCheck(ADDRESS_NOT_FOUND, f"HTTP {response.status_code} without a JSON object")
+		if _error_object(body):
+			return check_outcome(self.status_error(_status_of(_error_object(body)), response.headers, body))
+		if single:
+			return ConnectionCheck(WORKS)
+		ids = _model_ids(body)
+		if ids is None:
+			return ConnectionCheck(UNEXPECTED, "the model list has no `data` array")
+		if self.model in ids or any(name.endswith("/" + self.model) for name in ids):
+			return ConnectionCheck(WORKS)
+		return ConnectionCheck(MODEL_NOT_FOUND, f"{len(ids)} models listed, none named {self.model}")
 
 	def _until_daily_reset(self) -> float:
 		zone = self.provider.daily_reset_zone
@@ -656,6 +707,18 @@ def _is_daily_quota(error: Mapping[str, Any]) -> bool:
 			if isinstance(violation, Mapping) and "perday" in str(violation.get("quotaId", "")).lower():
 				return True
 	return False
+
+
+def _names_model(error: Mapping[str, Any], message: str) -> bool:
+	"""Whether a 404's error object is about a model, as Gemini's, OpenAI's and Ollama's are."""
+	return bool(error) and ("model" in message.lower() or str(error.get("code", "")) == "model_not_found")
+
+
+def _model_ids(body: Mapping[str, Any]) -> list[str] | None:
+	data = body.get("data")
+	if not isinstance(data, list):
+		return None
+	return [str(entry["id"]) for entry in data if isinstance(entry, Mapping) and entry.get("id")]
 
 
 def _is_key_error(error: Mapping[str, Any], message: str) -> bool:
